@@ -1,6 +1,27 @@
-# 安装通用研发技能
+# 安装、更新与回退
 
 安装器只接受 `gated-delivery`，来源为本仓库的 `skills/`。领域技能由对应项目维护，本安装器不复制或删除它们。不会重写 bundled／plugin 技能、其他技能、目标内源清单之外的文件，也不访问网络、Git 或数据库。这里只给操作方法；本次是否已实际安装，以执行方的真实结果为准。文件安装不证明未来行为已经采用，也不保证当前对话已重新加载技能。
+
+## 获取正式版
+
+在 [Gated Delivery 3.0.0 Release](https://github.com/damobianyuan0325/gated-delivery/releases/tag/v3.0.0) 下载 `gated-delivery-3.0.0.tar.gz` 和同名的 `.sha256` 文件，在下载目录核对后解包。
+
+```sh
+shasum -a 256 -c gated-delivery-3.0.0.tar.gz.sha256
+tar -xzf gated-delivery-3.0.0.tar.gz
+cd gated-delivery-3.0.0
+```
+
+也可用 Git 获取同一版本。
+
+```sh
+git clone --depth 1 --branch v3.0.0 https://github.com/damobianyuan0325/gated-delivery.git
+cd gated-delivery
+```
+
+`REPO="$(pwd -P)"` 指向取到的源码目录。Codex 默认用户技能根为 `~/.codex/skills`。使用自定义技能根时以自己的实际配置为准。一次用户级安装可供本机各项目的后续会话使用。项目有本地副本或固定版本时，单独检查实际读取来源。
+
+应用计划后，核对目标的 `gated-delivery/SKILL.md` 版本为 `3.0.0`。在新会话显式调用 `$gated-delivery`。当前会话的加载状态要独立确认。
 
 ## 先生成冻结计划，目标不写入
 

@@ -1,16 +1,30 @@
 # 验证驱动交付 · Gated Delivery
 
-一套面向软件代理的有限交付工作约定：明确可观察的结果，在授权内连续实现，用独立预期和实际检查决定是否完成。`gated-delivery` 是本技能的稳定标识，不表示成熟度等级或认证。
+**Gated Delivery 是一套面向编程代理的开源技能。** 它帮助代理先定可观察的交付结果，用项目原有入口跑通主流程，再根据风险验证失败路径和完成边界。适用于软件实现、缺陷修复、性能改动与中断续做。
 
-适用于明确的软件实现、缺陷修复、有限验收和中断续做。简单编辑采用最小检查；复杂或有副作用的任务再使用相应专题，不把每项工作都变成完整审计。
+当前正式版为 **3.0.0**。 [GitHub Release](https://github.com/damobianyuan0325/gated-delivery/releases/tag/v3.0.0) · [版本记录](skills/gated-delivery/CHANGELOG.md) · [MIT 许可](LICENSE)
 
-## 从哪里开始
+## 安装和使用
 
-- [技能入口](skills/gated-delivery/SKILL.md)：按任务选择必要规则。
-- [设计原则](skills/gated-delivery/references/design-principles.md)：结果、反例、证据与结束条件。
-- [执行与验证环境](skills/gated-delivery/references/harness.md)：复用项目现有工具、上下文和权限。
-- [需求澄清与复用](skills/gated-delivery/references/requirements-and-reuse.md)：先查现状，消除关键歧义，保护原有行为。
-- [技能分工](docs/skill-map.md)：通用方法与项目知识分开维护。
+从 Release 下载源码包和 SHA-256 清单。核验后解包，使用本仓库的安装器生成计划、备份旧版并安装。Codex 用户在新会话输入 `$gated-delivery`。 [安装、更新与回退](docs/installation.md)
+
+一个可以直接使用的任务开头：
+
+> 请使用 $gated-delivery 完成这次改动。先找出从用户入口到结果的最短路径，写清怎样验收。先跑通核心行为，再补本轮必做的失败路径，报告实际运行结果、证据和待验项。
+
+例如，为现有 CLI 增加状态过滤时，先验证真实命令能输出匹配结果，同时保留原默认行为。再核空结果与非法参数，依实际输出判断完成。
+
+## 3.0 做了什么
+
+| 能力 | 怎么用 |
+| --- | --- |
+| 需求与范围 | 小而可逆的改动直接做和验。跨模块任务先厘清入口、交接、关键失败及验收，再按价值、风险和依赖推进。 |
+| 真实入口验证 | 复用现有 UI、CLI、接口、测试或 CI。缺陷保留原失败，修复后在可比条件下复验，记录实际覆盖层级。 |
+| 有限推进和续做 | 从可用主流程开始，分清必做、受阻和后续。保留可接手的范围和证据，停止无法增加事实的重复尝试。 |
+| 从反馈改进 | 追查首次漏检原因，优先把同类问题变成项目里的最小回归检查。适合共用的改进经过旧错与正常行为对照，保留回退依据。 |
+| 模板和核验工具 | 提供交付账本与验证合同。可选执行器和核验器核对运行命令、结果与验收证据，业务结论依赖实际断言和真实入口。 |
+
+[技能入口](skills/gated-delivery/SKILL.md) · [条件性专题](docs/skill-map.md) · [可执行验证合同](docs/verification-contract.md)
 
 ## 本地验证
 
@@ -19,12 +33,8 @@ python3 scripts/check_repo.py --public
 python3 -m unittest discover -s tests -v
 ```
 
-需要结构化检查记录时使用 [验证合同](docs/verification-contract.md)。工具核对来源、日志、计数与覆盖关系，不判断业务断言是否充分，也不授予发布或生产操作权限。已有项目测试优先，低影响修改不必建立大型矩阵。
+测试覆盖本仓库的确定性检查和安装恢复。接入实际项目时，交付结论由对应项目入口、配置、数据和验收证据决定。 [方法与资料边界](docs/method-scope.md) · [公开检查清单](docs/publication.md)
 
-当前仓库版本为 **2.3.2**。安装器只处理 `gated-delivery`，不会删除目标中其它技能或链接；操作方式见 [安装说明](docs/installation.md)。项目领域知识留在各自项目，分发包不包含客户资料、私有事故、原始教材或运行凭据。
+## 参考资料与致谢
 
-## 公开前的范围确认
-
-[方法与资料边界](docs/method-scope.md)说明哪些内容属于本仓库的通用约定；[公开检查清单](docs/publication.md)区分当前文件检查、历史与作者身份、资料权利、许可证及实际发布。命名调整不代替来源和分发范围审查。
-
-本项目采用 MIT 许可证，详见 [LICENSE](LICENSE)。文件检查不代表远端强制合并保护已建立。
+感谢 Lauren Tan（X 上的 **@poteto**）在 X、AI Engineer 和 pstack 公开指南中分享的实践。Gated Delivery 借鉴了真实入口验证、将重复问题固化成检查、按风险控制评审深度等思路。 [逐条来源与对应设计](docs/sources.md)
