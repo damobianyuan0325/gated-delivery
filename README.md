@@ -2,7 +2,7 @@
 
 **Gated Delivery 是一套面向编程代理的开源技能。** 它帮助代理先定可观察的交付结果，用项目原有入口跑通主流程，再根据风险验证失败路径和完成边界。适用于软件实现、缺陷修复、性能改动与中断续做。
 
-当前正式版为 **3.0.0**。 [GitHub Release](https://github.com/damobianyuan0325/gated-delivery/releases/tag/v3.0.0) · [版本记录](skills/gated-delivery/CHANGELOG.md) · [MIT 许可](LICENSE)
+当前正式版为 **3.1.0**。 [GitHub Release](https://github.com/damobianyuan0325/gated-delivery/releases/tag/v3.1.0) · [版本记录](skills/gated-delivery/CHANGELOG.md) · [MIT 许可](LICENSE)
 
 ## 安装和使用
 
@@ -14,7 +14,7 @@
 
 例如，为现有 CLI 增加状态过滤时，先验证真实命令能输出匹配结果，同时保留原默认行为。再核空结果与非法参数，依实际输出判断完成。
 
-## 3.0 做了什么
+## 主要能力
 
 | 能力 | 怎么用 |
 | --- | --- |
@@ -25,6 +25,10 @@
 | 模板和核验工具 | 提供交付账本与验证合同。可选执行器和核验器核对运行命令、结果与验收证据，业务结论依赖实际断言和真实入口。 |
 
 [技能入口](skills/gated-delivery/SKILL.md) · [条件性专题](docs/skill-map.md) · [可执行验证合同](docs/verification-contract.md)
+
+## 维护巡检
+
+3.1.0 支持按需巡检，也可接收项目已有的定时任务或 PR 事件。先取指定提交的文件范围，再按项目记录追踪重复问题，形成能复跑的最小检查。宿主负责触发，复现与验证由项目的现有入口提供。 [维护巡检与接入](skills/gated-delivery/references/maintenance-review.md)
 
 ## 本地验证
 

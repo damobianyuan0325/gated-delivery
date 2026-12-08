@@ -1,8 +1,8 @@
 ---
 name: gated-delivery
 metadata:
-  version: "3.0.0"
-description: 为软件实现、缺陷修复和性能改动建立可重复的验证路径，按真实行为完成交付。只读调查与简单可逆编辑按实际风险处理。
+  version: "3.1.0"
+description: 为软件实现、缺陷修复和性能改动建立可重复的验证路径，按真实行为完成交付。也用于项目维护巡检。只读调查与简单可逆编辑按实际风险处理。
 ---
 
 # 验证驱动交付
@@ -25,6 +25,7 @@ description: 为软件实现、缺陷修复和性能改动建立可重复的验�
 | 多模块、关键取舍或既有能力复用 | [需求澄清与复用](references/requirements-and-reuse.md) |
 | 多包依赖、修复轮次或续做 | [交付控制](references/delivery-control.md) |
 | 证据层级、独立评审或验收覆盖 | [验收与证据](references/acceptance-evidence.md) |
+| 按需、定时或按 PR 巡检并固化重复问题 | [维护巡检](references/maintenance-review.md) |
 | 外部来源、回退或外发诊断 | [外部证据](references/external-evidence.md) |
 | 页面、代理、时间与标签 | [Web 与时间](references/web-and-time.md) |
 | SQL、事务、缓存、锁与大 JSON | [持久化与 SQL](references/storage-and-sql.md) |

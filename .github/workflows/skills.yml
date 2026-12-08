@@ -4,6 +4,8 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: '19 2 * * 1'
 permissions:
   contents: read
 concurrency:
@@ -16,9 +18,23 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, resolved2026-10-28
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5, resolved2026-10-28
         with:
           python-version: '3.12'
+      - name: Scope incoming pull request review
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 -B skills/gated-delivery/scripts/review_changes.py --repo . --mode pr --base "$PR_BASE" --head "$PR_HEAD"
+      - name: Scope repository maintenance review
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: python3 -B skills/gated-delivery/scripts/review_changes.py --repo . --mode "$REVIEW_MODE"
+        env:
+          REVIEW_MODE: ${{ github.event_name == 'schedule' && 'scheduled' || 'manual' }}
       - name: Check skill structure and publication scope
         run: python3 scripts/check_repo.py --tracked --public
       - name: Verify delivery and installation invariants
