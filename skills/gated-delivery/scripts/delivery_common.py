@@ -104,7 +104,10 @@ def test_counts(check, root, stdout, stderr, report_override=None):
     need(report.stat().st_size <= 5 * 1024**2, 'JUnit report too large')
     raw = report.read_bytes()
     need(b'<!DOCTYPE' not in raw and b'<!ENTITY' not in raw, 'DTD not permitted')
-    tree = ET.fromstring(raw)
+    try:
+        tree = ET.fromstring(raw)
+    except ET.ParseError as error:
+        raise ValueError(f'invalid JUnit XML: {error}') from error
     suites = [x for x in tree.iter('testsuite') if not list(x.iterfind('testsuite'))]
     need(suites, 'JUnit testsuite absent')
     result = dict.fromkeys(('tests', 'failures', 'errors', 'skipped', 'xfail'), 0)

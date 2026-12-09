@@ -2,8 +2,11 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
+import textwrap
+import time
 import unittest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / 'skills/gated-delivery/scripts'
@@ -34,6 +37,23 @@ class EvidenceGateTests(unittest.TestCase):
         self.execute()
         (self.root / 'app.py').write_text('def answer(): return 7\n')
         return self.execute()
+
+    def python_check(self, body, **settings):
+        self.plan['criteria'][0]['requires_red'] = False
+        command = [sys.executable, '-B', '-c', textwrap.dedent(body)]
+        self.plan['checks'][0].update(dict(kind='command', command=command) | settings)
+        self.save()
+        return command
+
+    def assert_failed_receipt(self, result, reason):
+        self.assertEqual(result['state'], 'failed')
+        self.assertIn(reason, result['stop_reason'])
+        pointer = json_read(self.root / 'evidence/T1/latest.json')
+        receipt = self.root / pointer['receipt']
+        self.assertEqual(digest(receipt), pointer['sha256'])
+        self.assertEqual(json_read(receipt), result)
+        self.assertEqual(result['schema_version'], 1)
+        self.assertEqual(evaluate(self.root, 'plan.json')['state'], 'REJECTED')
 
     def test_actual_assertion_red_then_green_and_frozen_history(self):
         first = self.execute()
@@ -140,6 +160,71 @@ class EvidenceGateTests(unittest.TestCase):
         self.assertLessEqual(result['stdout']['bytes'], 1024**2)
         self.assertEqual(evaluate(self.root, 'plan.json')['state'], 'REJECTED')
 
+    def test_short_logs_allow_sqlite_wal_larger_than_log_limit(self):
+        command = self.python_check("""
+            from pathlib import Path
+            import sqlite3
+
+            connection = sqlite3.connect('counter.sqlite3')
+            try:
+                connection.execute('PRAGMA page_size=4096')
+                assert connection.execute('PRAGMA journal_mode=WAL').fetchone() == ('wal',)
+                assert connection.execute('PRAGMA wal_autocheckpoint=1000').fetchone() == (1000,)
+                connection.execute('CREATE TABLE counter (value INTEGER)')
+                with connection:
+                    connection.execute('INSERT INTO counter VALUES (0)')
+                for value in range(1, 401):
+                    with connection:
+                        connection.execute('UPDATE counter SET value=?', (value,))
+                assert connection.execute('SELECT value FROM counter').fetchone() == (400,)
+                assert Path('counter.sqlite3-wal').stat().st_size > 1024**2
+                print('committed 400 updates')
+            finally:
+                connection.close()
+        """)
+        direct = subprocess.run(command, cwd=self.root, capture_output=True, timeout=10)
+        self.assertEqual(direct.returncode, 0, direct.stderr)
+        (self.root / 'counter.sqlite3').unlink()
+        result = self.execute()
+        self.assertEqual(result['state'], 'passed')
+        self.assertEqual((self.root / result['stdout']['path']).read_bytes(), direct.stdout)
+        self.assertEqual((self.root / result['stderr']['path']).read_bytes(), direct.stderr)
+        self.assertEqual(evaluate(self.root, 'plan.json')['state'], 'PASSED')
+
+    def test_concurrent_output_below_per_stream_limits_is_preserved(self):
+        self.python_check("""
+            import sys
+            from threading import Thread
+
+            def write(stream, value):
+                stream.write(value * (1024**2 - 1))
+                stream.flush()
+
+            workers = [
+                Thread(target=write, args=(sys.stdout.buffer, b'o')),
+                Thread(target=write, args=(sys.stderr.buffer, b'e')),
+            ]
+            for worker in workers:
+                worker.start()
+            for worker in workers:
+                worker.join()
+        """)
+        result = self.execute()
+        self.assertEqual(result['state'], 'passed')
+        for key, byte in (('stdout', b'o'), ('stderr', b'e')):
+            stream = self.root / result[key]['path']
+            self.assertEqual(stream.read_bytes(), byte * (1024**2 - 1))
+            self.assertEqual(result[key]['sha256'], digest(stream))
+
+    def test_exactly_one_mib_still_fails_on_each_stream(self):
+        for key in ('stdout', 'stderr'):
+            with self.subTest(stream=key):
+                self.python_check(f"import sys; sys.{key}.buffer.write(b'x' * 1024**2)")
+                result = self.execute()
+                self.assert_failed_receipt(result, 'check_output_limit')
+                self.assertEqual(result[key]['bytes'], 1024**2)
+                self.assertEqual((self.root / result[key]['path']).read_bytes(), b'x' * 1024**2)
+
     def test_runs_symlink_is_rejected_without_external_write(self):
         with tempfile.TemporaryDirectory() as other:
             (self.root / 'evidence/T1').mkdir(parents=True)
@@ -163,6 +248,87 @@ class EvidenceGateTests(unittest.TestCase):
         self.save(); result = self.execute()
         self.assertEqual(result['stop_reason'], 'check_timeout')
         self.assertEqual(evaluate(self.root, 'plan.json')['state'], 'REJECTED')
+
+    def test_same_group_child_ignoring_term_is_stopped_before_receipt(self):
+        child = textwrap.dedent("""
+            from pathlib import Path
+            import signal
+            import time
+
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            Path('child-ready').touch()
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline and not Path('clean-up').exists():
+                if Path('probe-after-receipt').exists():
+                    Path('child-survived').touch()
+                    break
+                time.sleep(.01)
+        """)
+        for leader_times_out in (False, True):
+            with self.subTest(leader_times_out=leader_times_out):
+                for signal_file in ('child-ready', 'clean-up', 'probe-after-receipt', 'child-survived'):
+                    (self.root / signal_file).unlink(missing_ok=True)
+                self.python_check(f"""
+                    from pathlib import Path
+                    import subprocess
+                    import sys
+                    import time
+
+                    stream = None if {leader_times_out!r} else subprocess.DEVNULL
+                    subprocess.Popen([sys.executable, '-B', '-c', {child!r}],
+                                     stdout=stream, stderr=stream)
+                    deadline = time.monotonic() + 2
+                    while not Path('child-ready').exists():
+                        assert time.monotonic() < deadline
+                        time.sleep(.01)
+                    if {leader_times_out!r}:
+                        time.sleep(5)
+                """, timeout_seconds=3 if leader_times_out else 5)
+                try:
+                    result = self.execute()
+                    self.assertTrue((self.root / 'child-ready').is_file())
+                    reason = 'check_timeout' if leader_times_out else 'check_left_process_group_running'
+                    self.assert_failed_receipt(result, reason)
+                    if not leader_times_out:
+                        self.assertEqual(result['returncode'], 0)
+                    (self.root / 'probe-after-receipt').touch()
+                    deadline = time.monotonic() + .4
+                    while not (self.root / 'child-survived').exists() and time.monotonic() < deadline:
+                        time.sleep(.01)
+                    self.assertFalse((self.root / 'child-survived').exists(),
+                                     'same-group child still able to write after the receipt')
+                finally:
+                    (self.root / 'clean-up').touch()
+
+    def test_large_junit_uses_its_own_five_mib_limit(self):
+        for report_bytes in (1_200_000, 5 * 1024**2 + 1):
+            with self.subTest(report_bytes=report_bytes):
+                self.python_check(f"""
+                    from pathlib import Path
+
+                    start = '<testsuite tests="1"><testcase name="one"/><system-out>'
+                    end = '</system-out></testsuite>'
+                    body = 'x' * ({report_bytes} - len(start) - len(end))
+                    Path('results.xml').write_text(start + body + end)
+                """, kind='test', report={'format': 'junit', 'path': 'results.xml'})
+                result = self.execute()
+                self.assertEqual((self.root / 'results.xml').stat().st_size, report_bytes)
+                self.assertEqual(result['returncode'], 0)
+                if report_bytes <= 5 * 1024**2:
+                    self.assertEqual(result['state'], 'passed')
+                    self.assertEqual(result['counts']['tests'], 1)
+                    self.assertEqual(result['report']['bytes'], report_bytes)
+                    self.assertEqual(evaluate(self.root, 'plan.json')['state'], 'PASSED')
+                else:
+                    self.assert_failed_receipt(result, 'JUnit report too large')
+                    self.assertNotIn('report', result)
+
+    def test_malformed_junit_produces_a_failed_receipt(self):
+        self.python_check("from pathlib import Path; Path('results.xml').write_text('<testsuite>')",
+                          kind='test', report={'format': 'junit', 'path': 'results.xml'})
+        result = self.execute()
+        self.assertEqual(result['returncode'], 0)
+        self.assert_failed_receipt(result, 'invalid_test_report')
 
     def test_junit_is_archived_and_old_report_is_not_reused(self):
         self.plan['criteria'][0]['requires_red'] = False

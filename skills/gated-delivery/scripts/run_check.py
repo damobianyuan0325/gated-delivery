@@ -1,14 +1,111 @@
 """Run one explicitly supplied check; preserve failures and compare final source bytes."""
 from pathlib import Path
-import argparse, datetime, json, os, shutil, signal, subprocess, sys, time, uuid
+import argparse, datetime, json, os, selectors, shutil, signal, subprocess, sys, time, uuid
 from delivery_common import load_plan, path_in, snapshot, digest, json_new, test_counts
 
 OUTPUT_FILE_LIMIT = 1024**2
+READ_CHUNK = 64 * 1024
+POLL_INTERVAL = .03
+TERMINATION_GRACE = 2
 
-def output_file_limit():
-    # Child-only POSIX bound, including processes that exit between polls.
-    import resource
-    resource.setrlimit(resource.RLIMIT_FSIZE, (OUTPUT_FILE_LIMIT, OUTPUT_FILE_LIMIT))
+
+def signal_group(process, sig):
+    try:
+        os.killpg(process.pid, sig)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+def drain_ready(selector, captured, timeout):
+    if not selector.get_map():
+        time.sleep(timeout)
+        return False
+    limit_hit = False
+    for key, _ in selector.select(timeout):
+        chunk = os.read(key.fd, READ_CHUNK)
+        if not chunk:
+            selector.unregister(key.fileobj)
+            continue
+        sink = key.data
+        kept = chunk[:OUTPUT_FILE_LIMIT - captured[sink]]
+        if kept:
+            sink.write(kept)
+            captured[sink] += len(kept)
+        if captured[sink] >= OUTPUT_FILE_LIMIT:
+            limit_hit = True
+    return limit_hit
+
+
+def stop_group(process, selector=None, captured=None):
+    signal_group(process, signal.SIGTERM)
+    deadline = time.monotonic() + TERMINATION_GRACE
+    while process.poll() is None or signal_group(process, 0):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            signal_group(process, signal.SIGKILL)
+            break
+        pause = min(POLL_INTERVAL, remaining)
+        if selector is None:
+            time.sleep(pause)
+        else:
+            drain_ready(selector, captured, pause)
+
+    try:
+        process.wait(timeout=TERMINATION_GRACE)
+    except subprocess.TimeoutExpired:
+        # Keep a failed receipt even if the OS cannot yet reap a killed child.
+        pass
+
+    # Retain buffered output without waiting for an escaped process to close a pipe.
+    if selector is not None:
+        deadline = time.monotonic() + POLL_INTERVAL
+        while selector.get_map():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            drain_ready(selector, captured, remaining)
+
+
+def run_process(command, root, stdout, stderr, deadline):
+    with selectors.DefaultSelector() as selector:
+        process = subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        captured = {stdout: 0, stderr: 0}
+        group_owned = True
+        reason = None
+        try:
+            selector.register(process.stdout, selectors.EVENT_READ, stdout)
+            selector.register(process.stderr, selectors.EVENT_READ, stderr)
+            while True:
+                if group_owned and process.poll() is not None:
+                    # Once the group is gone, do not probe or signal a potentially reused ID.
+                    group_owned = signal_group(process, 0)
+                    if group_owned:
+                        reason = 'check_left_process_group_running'
+                        break
+                if not group_owned and not selector.get_map():
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    reason = 'check_timeout'
+                    break
+                if drain_ready(selector, captured, min(POLL_INTERVAL, remaining)):
+                    reason = 'check_output_limit'
+                    break
+            if reason is not None and group_owned:
+                stop_group(process, selector, captured)
+        except OSError as error:
+            if group_owned:
+                stop_group(process)
+            reason = f'check_capture_error: {error}'
+        except BaseException:
+            if group_owned:
+                stop_group(process)
+            raise
+        finally:
+            process.stdout.close()
+            process.stderr.close()
+        return process.returncode, reason
 
 def run(root, planfile, check_id, command):
     root = Path(root).resolve(strict=True)
@@ -21,32 +118,12 @@ def run(root, planfile, check_id, command):
     folder = path_in(root, str(runs.relative_to(root) / (datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ') + '-' + uuid.uuid4().hex[:8])))
     folder.mkdir(exist_ok=False)
     before = snapshot(root, plan['source_files']); oracle = snapshot(root, plan.get('oracle_files', []))
-    start = datetime.datetime.now(datetime.timezone.utc).isoformat(); began = time.monotonic(); reason = None
+    start = datetime.datetime.now(datetime.timezone.utc).isoformat(); began = time.monotonic()
     stdout = folder / 'stdout.txt'; stderr = folder / 'stderr.txt'
     report_source = path_in(root, check['report']['path']) if check.get('report', {}).get('format') == 'junit' else None
     report_before = report_source.stat() if report_source is not None and report_source.exists() else None
     with stdout.open('xb') as out, stderr.open('xb') as err:
-        p = subprocess.Popen(command, cwd=root, stdout=out, stderr=err, start_new_session=True, preexec_fn=output_file_limit)
-        while p.poll() is None:
-            if time.monotonic() - began > check['timeout_seconds']: reason = 'check_timeout'
-            if stdout.stat().st_size + stderr.stat().st_size > 2 * 1024**2: reason = 'check_output_limit'
-            if reason:
-                try: os.killpg(p.pid, signal.SIGTERM)
-                except ProcessLookupError: pass
-                try: p.wait(timeout=2)
-                except subprocess.TimeoutExpired: os.killpg(p.pid, signal.SIGKILL); p.wait()
-                break
-            time.sleep(.03)
-        code = p.wait()
-    if stdout.stat().st_size >= OUTPUT_FILE_LIMIT or stderr.stat().st_size >= OUTPUT_FILE_LIMIT:
-        reason = reason or 'check_output_limit'
-    # A check owns only its new POSIX process group, never unrelated services.
-    try:
-        os.killpg(p.pid, 0)
-        os.killpg(p.pid, signal.SIGTERM)
-        reason = reason or 'check_left_process_group_running'
-    except ProcessLookupError:
-        pass
+        code, reason = run_process(command, root, out, err, began + check['timeout_seconds'])
     after = snapshot(root, plan['source_files'])
     counts = None
     archived_report = None
