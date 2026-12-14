@@ -2,11 +2,11 @@
 
 **Gated Delivery 是一套面向编程代理的开源技能。** 它帮助代理先定可观察的交付结果，用项目原有入口跑通主流程，再根据风险验证失败路径和完成边界。适用于软件实现、缺陷修复、性能改动与中断续做。
 
-当前正式版为 **3.1.0**。 [GitHub Release](https://github.com/damobianyuan0325/gated-delivery/releases/tag/v3.1.0) · [版本记录](skills/gated-delivery/CHANGELOG.md) · [MIT 许可](LICENSE)
+主分支版本为 **3.1.2**，修复并发检查的回执覆盖、日志限额影响工作文件和异常测试报告的处理问题。最新打包版为 **3.1.0**。 [GitHub Release](https://github.com/damobianyuan0325/gated-delivery/releases/tag/v3.1.0) · [版本记录](skills/gated-delivery/CHANGELOG.md) · [MIT 许可](LICENSE)
 
 ## 安装和使用
 
-从 Release 下载源码包和 SHA-256 清单。核验后解包，使用本仓库的安装器生成计划、备份旧版并安装。Codex 用户在新会话输入 `$gated-delivery`。 [安装、更新与回退](docs/installation.md)
+获取主分支源码，或从 Release 下载打包版并核对 SHA-256。使用本仓库的安装器生成计划、备份旧版并安装。Codex 用户在新会话输入 `$gated-delivery`。 [安装、更新与回退](docs/installation.md)
 
 一个可以直接使用的任务开头：
 

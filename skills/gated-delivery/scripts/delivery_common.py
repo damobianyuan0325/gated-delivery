@@ -106,7 +106,7 @@ def test_counts(check, root, stdout, stderr, report_override=None):
     need(b'<!DOCTYPE' not in raw and b'<!ENTITY' not in raw, 'DTD not permitted')
     try:
         tree = ET.fromstring(raw)
-    except ET.ParseError as error:
+    except (ET.ParseError, LookupError) as error:
         raise ValueError(f'invalid JUnit XML: {error}') from error
     suites = [x for x in tree.iter('testsuite') if not list(x.iterfind('testsuite'))]
     need(suites, 'JUnit testsuite absent')

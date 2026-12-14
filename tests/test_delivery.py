@@ -373,6 +373,15 @@ class EvidenceGateTests(unittest.TestCase):
         self.assertEqual(result['returncode'], 0)
         self.assert_failed_receipt(result, 'invalid_test_report')
 
+    def test_unknown_junit_encoding_preserves_the_failed_receipt(self):
+        xml = '<?xml version="1.0" encoding="unknown-encoding"?><testsuite tests="1"><testcase/></testsuite>'
+        self.python_check(f"from pathlib import Path; Path('results.xml').write_text({xml!r})",
+                          kind='test', report={'format': 'junit', 'path': 'results.xml'})
+        result = self.execute()
+        self.assertEqual(result['returncode'], 0)
+        self.assert_failed_receipt(result, 'invalid_test_report')
+        self.assertEqual((self.root / result['report']['path']).read_text(), xml)
+
     def test_junit_is_archived_and_old_report_is_not_reused(self):
         self.plan['criteria'][0]['requires_red'] = False
         xml = '<testsuites><testsuite tests="1" failures="0" errors="0" skipped="0"><testcase name="real"/></testsuite></testsuites>'
