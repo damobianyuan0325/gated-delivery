@@ -151,6 +151,49 @@ class EvidenceGateTests(unittest.TestCase):
         (self.root / 'evidence/T1/runs/99991231T235959999999Z-00000000').mkdir()
         self.assertEqual(evaluate(self.root, 'plan.json')['state'], 'REJECTED')
 
+    def test_newer_attempt_stays_latest_when_older_attempt_finishes_last(self):
+        for newer_exit in (0, 1):
+            with self.subTest(newer_exit=newer_exit):
+                started = f'first-started-{newer_exit}'
+                release = f'finish-first-{newer_exit}'
+                evidence = f'evidence/overlap-{newer_exit}'
+                command = self.python_check(f"""
+                    from pathlib import Path
+                    import time
+
+                    try:
+                        Path({started!r}).touch(exist_ok=False)
+                    except FileExistsError:
+                        raise SystemExit({newer_exit})
+                    deadline = time.monotonic() + 6
+                    while not Path({release!r}).exists():
+                        assert time.monotonic() < deadline
+                        time.sleep(.01)
+                """, evidence=evidence, timeout_seconds=8)
+                argv = [sys.executable, '-B', str(SCRIPTS / 'run_check.py'),
+                        '--root', str(self.root), '--plan', 'plan.json', '--check', 'T1', '--', *command]
+                older = subprocess.Popen(argv, cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                try:
+                    deadline = time.monotonic() + 4
+                    while not (self.root / started).exists() and older.poll() is None and time.monotonic() < deadline:
+                        time.sleep(.01)
+                    self.assertTrue((self.root / started).exists())
+                    self.assertEqual(self.execute()['returncode'], newer_exit)
+                    pointer_path = self.root / evidence / 'latest.json'
+                    newer_pointer = json_read(pointer_path)
+                    newer_receipt = self.root / newer_pointer['receipt']
+                finally:
+                    (self.root / release).touch()
+                    older_out, older_err = older.communicate(timeout=10)
+                self.assertEqual(older.returncode, 0, (older_out, older_err))
+                self.assertEqual(len(list((self.root / evidence / 'runs').glob('*/receipt.json'))), 2)
+                self.assertEqual(json_read(pointer_path), newer_pointer)
+                self.assertEqual(digest(newer_receipt), newer_pointer['sha256'])
+                gate = evaluate(self.root, 'plan.json')
+                self.assertEqual(gate['state'], 'REJECTED' if newer_exit else 'PASSED')
+                if newer_exit:
+                    self.assertEqual(gate['problems'], ['T1: check did not pass'])
+
     def test_fast_output_is_bounded_and_cannot_pass(self):
         self.plan['criteria'][0]['requires_red'] = False
         self.plan['checks'][0].update(kind='command', command=[sys.executable, '-c', 'import os; os.write(1, b"x" * (3 * 1024**2))'])

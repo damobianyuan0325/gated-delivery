@@ -107,6 +107,23 @@ def run_process(command, root, stdout, stderr, deadline):
             process.stderr.close()
         return process.returncode, reason
 
+
+def publish_latest(base, runs, folder, pointer):
+    import fcntl
+
+    directory = os.open(runs, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        # Run creation and receipts remain concurrent. Only pointer publication is serialized.
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        if any(run.name > folder.name for run in runs.iterdir()):
+            return
+        temporary = base / ('.latest-' + uuid.uuid4().hex + '.json')
+        json_new(temporary, pointer)
+        os.replace(temporary, base / 'latest.json')
+    finally:
+        os.close(directory)
+
+
 def run(root, planfile, check_id, command):
     root = Path(root).resolve(strict=True)
     plan, plan_sha = load_plan(root, planfile)
@@ -151,7 +168,7 @@ def run(root, planfile, check_id, command):
         r[key] = {'path': str(file.relative_to(root)), 'bytes': file.stat().st_size, 'sha256': digest(file)}
     receipt = folder / 'receipt.json'; json_new(receipt, r)
     pointer = {'receipt': str(receipt.relative_to(root)), 'sha256': digest(receipt)}
-    tmp = base / ('.latest-' + uuid.uuid4().hex + '.json'); json_new(tmp, pointer); os.replace(tmp, base / 'latest.json')
+    publish_latest(base, runs, folder, pointer)
     return r
 
 if __name__ == '__main__':
