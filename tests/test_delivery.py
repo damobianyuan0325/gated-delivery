@@ -111,6 +111,40 @@ class EvidenceGateTests(unittest.TestCase):
         with self.assertRaises(ValueError): run(self.root, 'plan.json', 'T1', [sys.executable, '-c', 'raise SystemExit(0)'])
         self.assertFalse((self.root / 'evidence').exists())
 
+    def test_required_checks_cannot_share_a_receipt_directory(self):
+        command = self.python_check("from pathlib import Path; Path('executed').touch()")
+        second = dict(self.plan['checks'][0], id='T2')
+        self.plan['checks'].append(second)
+        for other, required, referenced in [('evidence/T1', True, False),
+                                            ('./evidence//T1/.', False, True)]:
+            with self.subTest(evidence=other):
+                second.update(evidence=other, required=required)
+                self.plan['criteria'][0]['test_ids'] = ['T1', 'T2'] if referenced else ['T1']
+                self.save()
+                with self.assertRaisesRegex(ValueError, 'T1 and T2.*evidence'):
+                    self.execute()
+                self.assertFalse((self.root / 'executed').exists())
+                self.assertFalse((self.root / 'evidence').exists())
+
+        second['evidence'] = 'other/T1'
+        self.save()
+        self.assertEqual(self.execute()['state'], 'passed')
+        self.assertEqual(run(self.root, 'plan.json', 'T2', command)['state'], 'passed')
+        self.assertEqual(evaluate(self.root, 'plan.json')['state'], 'PASSED')
+
+    def test_unreferenced_optional_check_does_not_invalidate_required_receipt(self):
+        command = self.python_check('pass')
+        self.plan['checks'].append(dict(self.plan['checks'][0], id='T2', required=False))
+        self.save()
+        self.assertEqual(self.execute()['state'], 'passed')
+        pointer = self.root / 'evidence/T1/latest.json'
+        original = pointer.read_bytes()
+        with self.assertRaisesRegex(ValueError, 'T1 and T2.*evidence'):
+            run(self.root, 'plan.json', 'T2', command)
+        self.assertEqual(pointer.read_bytes(), original)
+        self.assertEqual(len(list((pointer.parent / 'runs').iterdir())), 1)
+        self.assertEqual(evaluate(self.root, 'plan.json')['state'], 'PASSED')
+
     def test_missing_or_lower_evidence_cannot_cover_ui(self):
         self.plan['criteria'][0]['level'] = 'ui'; self.save()
         with self.assertRaises(ValueError): load_plan(self.root, 'plan.json')

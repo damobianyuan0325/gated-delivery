@@ -49,7 +49,11 @@ def snapshot(root, names):
                         'bytes': p.stat().st_size if p.exists() else None}
     return result
 
-def load_plan(root, filename):
+def required_check_ids(plan):
+    required = {t for a in plan['criteria'] if a.get('required', True) for t in a['test_ids']}
+    return required | {x['id'] for x in plan['checks'] if x.get('required', True)}
+
+def load_plan(root, filename, *, running=None):
     p = path_in(root, filename, exists=True)
     v = json_read(p)
     need(v.get('schema_version') == 1 and isinstance(v.get('task_id'), str) and v['task_id'], 'plan identity required')
@@ -65,12 +69,13 @@ def load_plan(root, filename):
         need(all(isinstance(x, dict) and isinstance(x.get('id'), str) for x in group), 'stable IDs required')
         need(len({x['id'] for x in group}) == len(group), 'duplicate ID')
     by_id = {x['id']: x for x in checks}
+    directories = {}
     for c in checks:
         need(c.get('kind') in {'test', 'command'} and c.get('level') in LEVELS, 'check kind/level invalid')
         cmd = c.get('command')
         need(isinstance(cmd, list) and cmd and all(isinstance(x, str) and x for x in cmd), 'explicit argv vector required')
         need(type(c.get('timeout_seconds')) is int and c['timeout_seconds'] > 0, 'positive check timeout required')
-        path_in(root, c['evidence'])
+        directories[c['id']] = path_in(root, c['evidence'])
         need(type(c.get('required', True)) is bool, 'required must be boolean')
         if c['kind'] == 'test':
             need(c.get('report', {}).get('format') in {'unittest', 'junit'}, 'test count parser required')
@@ -83,6 +88,15 @@ def load_plan(root, filename):
         need(any(by_id[t]['level'] == a['level'] for t in ids), 'criterion evidence level not covered')
         if a.get('requires_red'):
             need(oracle and any(by_id[t]['kind'] == 'test' for t in ids), 'RED requires explicit oracle_files and test')
+    # One latest.json cannot represent two different required checks.
+    required = required_check_ids(v)
+    owners = {}
+    for check_id, directory in directories.items():
+        if check_id not in required and check_id != running:
+            continue
+        if directory in owners:
+            raise ValueError(f'{owners[directory]} and {check_id} need separate evidence directories')
+        owners[directory] = check_id
     if v.get('side_effecting'):
         need(any(a['kind'] == 'negative' and a.get('required', True) for a in criteria), 'side effects require a negative criterion')
         need(all(v.get(k) for k in ('authorized_actions', 'protected', 'stop_conditions')), 'scope/protected/stop conditions required')
@@ -147,8 +161,7 @@ def evaluate(root, planfile):
     plan, plan_sha = load_plan(root, planfile)
     current = snapshot(root, plan['source_files'])
     results = {}; problems = []
-    required_ids = {t for a in plan['criteria'] if a.get('required', True) for t in a['test_ids']}
-    required_ids |= {x['id'] for x in plan['checks'] if x.get('required', True)}
+    required_ids = required_check_ids(plan)
     for check in plan['checks']:
         try:
             pointer = json_read(path_in(root, check['evidence'] + '/latest.json', exists=True))

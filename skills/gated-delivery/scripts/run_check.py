@@ -126,7 +126,7 @@ def publish_latest(base, runs, folder, pointer):
 
 def run(root, planfile, check_id, command):
     root = Path(root).resolve(strict=True)
-    plan, plan_sha = load_plan(root, planfile)
+    plan, plan_sha = load_plan(root, planfile, running=check_id)
     check = next(x for x in plan['checks'] if x['id'] == check_id)
     if command != check['command']: raise ValueError('explicit argv does not match plan; no command executed')
     if os.name != 'posix': raise ValueError('this bounded runner currently requires POSIX process groups; use native checks on other systems')
