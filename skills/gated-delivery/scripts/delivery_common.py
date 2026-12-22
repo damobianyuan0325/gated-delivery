@@ -53,6 +53,28 @@ def required_check_ids(plan):
     required = {t for a in plan['criteria'] if a.get('required', True) for t in a['test_ids']}
     return required | {x['id'] for x in plan['checks'] if x.get('required', True)}
 
+def check_evidence_dirs(root, plan, running=None):
+    # Each active check needs its own latest.json. Let the filesystem decide
+    # whether two spellings refer to one directory, including on mixed mounts.
+    required = required_check_ids(plan)
+    owners = {}
+    for check in plan['checks']:
+        directory = path_in(root, check['evidence'])
+        check_id = check['id']
+        if check_id not in required and check_id != running:
+            continue
+        keys = [directory]
+        try:
+            info = directory.stat()
+        except FileNotFoundError:
+            pass
+        else:
+            keys.append((info.st_dev, info.st_ino))
+        for key in keys:
+            if key in owners:
+                raise ValueError(f'{owners[key]} and {check_id} need separate evidence directories')
+            owners[key] = check_id
+
 def load_plan(root, filename, *, running=None):
     p = path_in(root, filename, exists=True)
     v = json_read(p)
@@ -69,13 +91,11 @@ def load_plan(root, filename, *, running=None):
         need(all(isinstance(x, dict) and isinstance(x.get('id'), str) for x in group), 'stable IDs required')
         need(len({x['id'] for x in group}) == len(group), 'duplicate ID')
     by_id = {x['id']: x for x in checks}
-    directories = {}
     for c in checks:
         need(c.get('kind') in {'test', 'command'} and c.get('level') in LEVELS, 'check kind/level invalid')
         cmd = c.get('command')
         need(isinstance(cmd, list) and cmd and all(isinstance(x, str) and x for x in cmd), 'explicit argv vector required')
         need(type(c.get('timeout_seconds')) is int and c['timeout_seconds'] > 0, 'positive check timeout required')
-        directories[c['id']] = path_in(root, c['evidence'])
         need(type(c.get('required', True)) is bool, 'required must be boolean')
         if c['kind'] == 'test':
             need(c.get('report', {}).get('format') in {'unittest', 'junit'}, 'test count parser required')
@@ -88,15 +108,7 @@ def load_plan(root, filename, *, running=None):
         need(any(by_id[t]['level'] == a['level'] for t in ids), 'criterion evidence level not covered')
         if a.get('requires_red'):
             need(oracle and any(by_id[t]['kind'] == 'test' for t in ids), 'RED requires explicit oracle_files and test')
-    # One latest.json cannot represent two different required checks.
-    required = required_check_ids(v)
-    owners = {}
-    for check_id, directory in directories.items():
-        if check_id not in required and check_id != running:
-            continue
-        if directory in owners:
-            raise ValueError(f'{owners[directory]} and {check_id} need separate evidence directories')
-        owners[directory] = check_id
+    check_evidence_dirs(root, v, running)
     if v.get('side_effecting'):
         need(any(a['kind'] == 'negative' and a.get('required', True) for a in criteria), 'side effects require a negative criterion')
         need(all(v.get(k) for k in ('authorized_actions', 'protected', 'stop_conditions')), 'scope/protected/stop conditions required')

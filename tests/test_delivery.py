@@ -132,6 +132,31 @@ class EvidenceGateTests(unittest.TestCase):
         self.assertEqual(run(self.root, 'plan.json', 'T2', command)['state'], 'passed')
         self.assertEqual(evaluate(self.root, 'plan.json')['state'], 'PASSED')
 
+    def test_evidence_alias_follows_the_volume_before_and_after_creation(self):
+        probe = self.root / 'CaseProbe'
+        probe.touch()
+        insensitive = (self.root / 'caseprobe').exists()
+        command = self.python_check("from pathlib import Path; Path('executed').touch()")
+        self.plan['checks'].append(dict(self.plan['checks'][0], id='T2', evidence='Evidence/t1'))
+        self.save()
+        pointer = self.root / 'evidence/T1/latest.json'
+        if not insensitive:
+            self.assertEqual(self.execute()['state'], 'passed')
+            self.assertEqual(run(self.root, 'plan.json', 'T2', command)['state'], 'passed')
+            self.assertEqual(evaluate(self.root, 'plan.json')['state'], 'PASSED')
+            return
+        for present in (False, True):
+            with self.subTest(present=present):
+                if present:
+                    pointer.parent.mkdir(parents=True, exist_ok=True)
+                    pointer.write_bytes(b'{"original":true}')
+                with self.assertRaisesRegex(ValueError, 'T1 and T2.*evidence'):
+                    self.execute()
+                self.assertFalse((self.root / 'executed').exists())
+                self.assertFalse((pointer.parent / 'runs').exists())
+                if present:
+                    self.assertEqual(pointer.read_bytes(), b'{"original":true}')
+
     def test_unreferenced_optional_check_does_not_invalidate_required_receipt(self):
         command = self.python_check('pass')
         self.plan['checks'].append(dict(self.plan['checks'][0], id='T2', required=False))
