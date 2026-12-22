@@ -1,7 +1,7 @@
 """Run one explicitly supplied check; preserve failures and compare final source bytes."""
 from pathlib import Path
 import argparse, datetime, json, os, selectors, shutil, signal, subprocess, sys, time, uuid
-from delivery_common import load_plan, path_in, snapshot, digest, json_new, test_counts
+from delivery_common import check_evidence_dirs, load_plan, path_in, snapshot, digest, json_new, test_counts
 
 OUTPUT_FILE_LIMIT = 1024**2
 READ_CHUNK = 64 * 1024
@@ -126,11 +126,15 @@ def publish_latest(base, runs, folder, pointer):
 
 def run(root, planfile, check_id, command):
     root = Path(root).resolve(strict=True)
-    plan, plan_sha = load_plan(root, planfile)
+    plan, plan_sha = load_plan(root, planfile, running=check_id)
     check = next(x for x in plan['checks'] if x['id'] == check_id)
     if command != check['command']: raise ValueError('explicit argv does not match plan; no command executed')
     if os.name != 'posix': raise ValueError('this bounded runner currently requires POSIX process groups; use native checks on other systems')
-    base = path_in(root, check['evidence']); base.mkdir(parents=True, exist_ok=True)
+    base = path_in(root, check['evidence'])
+    base.mkdir(parents=True, exist_ok=True)
+    if len(plan['checks']) > 1:
+        # Previously absent aliases become observable before any run is reserved.
+        check_evidence_dirs(root, plan, check_id)
     runs = path_in(root, check['evidence'] + '/runs'); runs.mkdir(exist_ok=True)
     folder = path_in(root, str(runs.relative_to(root) / (datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ') + '-' + uuid.uuid4().hex[:8])))
     folder.mkdir(exist_ok=False)
