@@ -16,6 +16,8 @@
 
 ## 开源文档
 
+- **Grok Build**（固定到提交 `2bdd1d6`）。参考[复验时核对范围与上轮缺口](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/templates/goal_verifier_prompt.md)、[重复调用判断](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/turn.rs#L3881-L3958)与[原任务交接](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-tools/src/implementations/grok_build/task/coordinator.rs#L1670-L1698)的设计。这里独立实现只读记录核对和回执定位，无需安装外部运行时。
+
 - **pstack 使用指南**（固定到提交 `aa9d1df`）。任务路由帮助选择与目标匹配的流程，验证章节把完成条件、运行证据和性能对照分开。本项目采用自己的按需参考和验收约定。 [任务路由](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/docs/guide/02-poteto-mode.md) · [验证与交付](https://github.com/cursor/plugins/blob/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/pstack/docs/guide/06-verify-and-ship.md)
 - **pstack 的两次公开修订**（2026 年 11 月、12 月）。一项压缩多阶段计划的固定格式，同时保留依赖、运行和性能证据。另一项讨论先用代码或测试承接可判定约束，再评估要保留的指引。对应本项目将常用入口简化、把专项规则下沉，并用隔离对照验证修改。 [计划压缩](https://github.com/cursor/plugins/pull/1249) · [指引与评估](https://github.com/cursor/plugins/pull/1422)
 

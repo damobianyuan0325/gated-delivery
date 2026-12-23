@@ -2,6 +2,10 @@
 
 安装器只接受 `gated-delivery`，来源为本仓库的 `skills/`。领域技能由对应项目维护，本安装器不复制或删除它们。不会重写 bundled／plugin 技能、其他技能、目标内源清单之外的文件，也不访问网络、Git 或数据库。这里只给操作方法；本次是否已实际安装，以执行方的真实结果为准。文件安装不证明未来行为已经采用，也不保证当前对话已重新加载技能。
 
+## 从源码使用 3.2.0
+
+在已核对的 3.2.0 源码目录直接从下方“核对安装来源”开始。更新前检查解析失败输出的程序是否允许新增 `failed_attempt` 字段。计划与回执仍为 v1，拒绝重复 JSON 字段和没有必做检查的验收。详见[多轮复验](../skills/gated-delivery/references/recheck.md)。以下 3.1.4 下载示例仅用于获取旧版。
+
 ## 获取正式版 3.1.4
 
 在 [Gated Delivery 3.1.4 Release](https://github.com/damobianyuan0325/gated-delivery/releases/tag/v3.1.4) 下载 `gated-delivery-3.1.4.tar.gz` 和 `gated-delivery-3.1.4.tar.gz.sha256` 两个附件。在下载目录运行以下命令，校验成功后再解包。

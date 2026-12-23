@@ -13,8 +13,9 @@ def need(value, message):
         raise ValueError(message)
 
 def path_in(root, name, *, exists=False):
+    need(isinstance(name, str) and name, 'relative path required')
     p = Path(name)
-    need(isinstance(name, str) and name and not p.is_absolute() and '..' not in p.parts, 'relative path required')
+    need(not p.is_absolute() and '..' not in p.parts, 'relative path required')
     root = Path(root).resolve(strict=True)
     current = root
     for part in p.parts:
@@ -32,9 +33,14 @@ def digest(path):
             h.update(chunk)
     return h.hexdigest()
 
+def json_bytes(path):
+    with Path(path).open('rb') as f:
+        raw = f.read(1024 * 1024 + 1)
+    need(len(raw) <= 1024 * 1024, 'JSON metadata exceeds1MiB')
+    return raw
+
 def json_read(path):
-    need(Path(path).stat().st_size <= 1024 * 1024, 'JSON metadata exceeds1MiB')
-    return json.loads(Path(path).read_text())
+    return json.loads(json_bytes(path).decode('utf-8'))
 
 def json_new(path, value):
     with Path(path).open('x') as f:
@@ -76,20 +82,30 @@ def check_evidence_dirs(root, plan, running=None):
                 raise ValueError(f'{owners[key]} and {check_id} need separate evidence directories')
             owners[key] = check_id
 
+def unique_plan_fields(pairs):
+    fields = dict(pairs)
+    need(len(fields) == len(pairs), 'duplicate JSON key in plan')
+    return fields
+
 def load_plan(root, filename, *, running=None):
-    p = path_in(root, filename, exists=True)
-    v = json_read(p)
-    need(v.get('schema_version') == 1 and isinstance(v.get('task_id'), str) and v['task_id'], 'plan identity required')
+    # Parse and bind the very same bytes even if the file is replaced mid-read.
+    raw = json_bytes(path_in(root, filename, exists=True))
+    v = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_plan_fields)
+    need(isinstance(v, dict) and type(v.get('schema_version')) is int and v['schema_version'] == 1
+         and isinstance(v.get('task_id'), str) and v['task_id'].strip(), 'plan identity required')
     files = v.get('source_files')
-    need(isinstance(files, list) and files and len(files) == len(set(files)), 'explicit unique source_files required')
+    need(isinstance(files, list) and files and all(isinstance(x, str) for x in files)
+         and len(files) == len(set(files)), 'explicit unique source_files required')
     for name in files: path_in(root, name)
     oracle = v.get('oracle_files', [])
-    need(isinstance(oracle, list) and set(oracle) <= set(files), 'oracle_files must be included in source_files')
+    need(isinstance(oracle, list) and all(isinstance(x, str) for x in oracle)
+         and set(oracle) <= set(files), 'oracle_files must be included in source_files')
     criteria = v.get('criteria', [])
     checks = v.get('checks', [])
     need(criteria and checks, 'criteria and checks required')
     for group in (criteria, checks):
-        need(all(isinstance(x, dict) and isinstance(x.get('id'), str) for x in group), 'stable IDs required')
+        need(isinstance(group, list) and all(isinstance(x, dict) and isinstance(x.get('id'), str)
+             and x['id'].strip() for x in group), 'stable IDs required')
         need(len({x['id'] for x in group}) == len(group), 'duplicate ID')
     by_id = {x['id']: x for x in checks}
     for c in checks:
@@ -99,14 +115,15 @@ def load_plan(root, filename, *, running=None):
         need(type(c.get('timeout_seconds')) is int and c['timeout_seconds'] > 0, 'positive check timeout required')
         need(type(c.get('required', True)) is bool, 'required must be boolean')
         if c['kind'] == 'test':
-            need(c.get('report', {}).get('format') in {'unittest', 'junit'}, 'test count parser required')
+            need(isinstance(c.get('report'), dict) and c['report'].get('format') in ('unittest', 'junit'), 'test count parser required')
             if c['report']['format'] == 'junit': path_in(root, c['report']['path'])
     red_owners = {}
     for a in criteria:
         need(a.get('kind') in {'positive', 'negative'} and a.get('level') in LEVELS, 'criterion kind/level invalid')
         need(type(a.get('required', True)) is bool, 'required must be boolean')
         ids = a.get('test_ids', [])
-        need(isinstance(ids, list) and ids and set(ids) <= set(by_id), 'criterion must map to declared checks')
+        need(isinstance(ids, list) and ids and all(isinstance(t, str) and t in by_id for t in ids),
+             'criterion must map to declared checks')
         need(any(by_id[t]['level'] == a['level'] for t in ids), 'criterion evidence level not covered')
         need(type(a.get('requires_red', False)) is bool, 'requires_red must be boolean')
         tests = {t for t in ids if by_id[t]['kind'] == 'test' and by_id[t]['level'] == a['level']}
@@ -128,7 +145,7 @@ def load_plan(root, filename, *, running=None):
     if v.get('side_effecting'):
         need(any(a['kind'] == 'negative' and a.get('required', True) for a in criteria), 'side effects require a negative criterion')
         need(all(v.get(k) for k in ('authorized_actions', 'protected', 'stop_conditions')), 'scope/protected/stop conditions required')
-    return v, digest(p)
+    return v, hashlib.sha256(raw).hexdigest()
 
 def test_counts(check, root, stdout, stderr, report_override=None, *, outcomes=None):
     if check['kind'] != 'test': return None
@@ -235,10 +252,14 @@ def red_evidence(root, plan, plan_sha, check, latest, passed, *, single):
     return proved
 
 def evaluate(root, planfile):
-    plan, plan_sha = load_plan(root, planfile)
+    return evaluate_plan(root, *load_plan(root, planfile))
+
+def evaluate_plan(root, plan, plan_sha):
     current = snapshot(root, plan['source_files'])
     results = {}; problems = []
     required_ids = required_check_ids(plan)
+    if not required_ids:
+        problems.append('no required check to verify')
     red = [a for a in plan['criteria'] if a.get('required', True) and a.get('requires_red')]
     uses = Counter(tid for a in red for tid in set(a['test_ids']))
     bound = {a['red_case']['check_id'] for a in red if 'red_case' in a}
