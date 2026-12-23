@@ -65,6 +65,139 @@ class EvidenceGateTests(unittest.TestCase):
         self.assertEqual(evaluate(self.root, 'plan.json')['state'], 'PASSED')
         self.assertEqual(len(list((self.root / 'evidence/T1/runs').glob('*/receipt.json'))), 2)
 
+    def pair(self, second_expected=0, *, bind=True):
+        with (self.root / 'test_app.py').open('a') as f:
+            f.write(f' def test_other(self): self.assertGreaterEqual(answer(), {second_expected})\n')
+        first = self.plan['criteria'][0]
+        self.plan['criteria'].append(dict(first, id='A2', description='second condition'))
+        if bind:
+            for criterion, method in zip(self.plan['criteria'], ('test_answer', 'test_other')):
+                criterion['red_case'] = {'check_id': 'T1', 'test_id': 'test_app.Contract.' + method}
+        self.save()
+
+    def test_shared_red_only_credits_the_case_that_failed(self):
+        self.pair()
+        self.assertEqual(self.execute()['counts']['failures'], 1)
+        (self.root / 'app.py').write_text('def answer(): return 7\n')
+        self.assertEqual(self.execute()['state'], 'passed')
+        result = evaluate(self.root, 'plan.json')
+        self.assertEqual(result['state'], 'REJECTED')
+        self.assertEqual([x.split(':')[0] for x in result['problems']], ['A2'])
+        self.assertIn('test_other', result['problems'][0])
+
+    def test_shared_red_credits_two_independent_failures(self):
+        self.pair(1)
+        self.assertEqual(self.execute()['counts']['failures'], 2)
+        (self.root / 'app.py').write_text('def answer(): return 7\n')
+        self.assertEqual(self.execute()['state'], 'passed')
+        self.assertEqual(evaluate(self.root, 'plan.json')['state'], 'PASSED')
+
+    def test_shared_red_never_infers_a_mapping_from_totals(self):
+        self.pair(1, bind=False)
+        self.green()
+        result = evaluate(self.root, 'plan.json')
+        self.assertEqual(result['state'], 'REJECTED')
+        self.assertEqual([p.split(':')[0] for p in result['problems'] if 'red_case' in p], ['A1', 'A2'])
+
+    def test_shared_red_cannot_reuse_one_unbound_method(self):
+        self.plan['criteria'].append(dict(self.plan['criteria'][0], id='A2'))
+        self.save()
+        self.green()
+        self.assertEqual(evaluate(self.root, 'plan.json')['state'], 'REJECTED')
+
+    def test_shared_ordinary_regression_needs_no_red(self):
+        self.pair(bind=False)
+        for a in self.plan['criteria']:
+            a['requires_red'] = False
+        self.save()
+        (self.root / 'app.py').write_text('def answer(): return 7\n')
+        self.assertEqual(self.execute()['state'], 'passed')
+        self.assertEqual(evaluate(self.root, 'plan.json')['state'], 'PASSED')
+
+    def test_red_case_must_be_distinct_and_belong_to_criterion(self):
+        self.pair()
+        first, second = self.plan['criteria']
+        for binding in (first['red_case'], {}, None, {'check_id': 'T2', 'test_id': 'other'},
+                        {'check_id': 'T1', 'test_id': ' '}):
+            with self.subTest(binding=binding):
+                second['red_case'] = binding
+                self.save()
+                with self.assertRaisesRegex(ValueError, 'red_case'):
+                    self.execute()
+                self.assertFalse((self.root / 'evidence').exists())
+
+    def test_optional_red_does_not_claim_the_single_method(self):
+        self.plan['criteria'].append(dict(self.plan['criteria'][0], id='A2', required=False))
+        self.save()
+        self.green()
+        self.assertEqual(evaluate(self.root, 'plan.json')['state'], 'PASSED')
+
+    def test_red_verbose_unittest_with_description(self):
+        case = self.root / 'test_app.py'
+        case.write_text(case.read_text().replace('self.assertEqual', '"Check answer."; self.assertEqual'))
+        self.green()
+        self.assertEqual(evaluate(self.root, 'plan.json')['state'], 'PASSED')
+
+    def test_red_requires_matching_test_level_even_with_a_command(self):
+        self.plan['criteria'][0].update(level='ui', test_ids=['T1', 'T2'])
+        self.plan['checks'].append(dict(self.plan['checks'][0], id='T2', kind='command',
+                                       level='ui', evidence='evidence/T2'))
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'criterion level'):
+            self.execute()
+
+    def test_red_no_evidence_from_absent_oracle(self):
+        self.plan['source_files'].append('missing.py')
+        self.plan['oracle_files'] = ['missing.py']
+        self.save()
+        self.green()
+        self.assertEqual(evaluate(self.root, 'plan.json')['state'], 'REJECTED')
+
+    def test_red_counts_without_case_names_are_insufficient(self):
+        self.plan['checks'][0]['command'].remove('-v')
+        self.save()
+        self.green()
+        self.assertEqual(evaluate(self.root, 'plan.json')['state'], 'REJECTED')
+
+    def junit_pair(self, after, *, final_state="passed"):
+        self.pair()
+        for a, method in zip(self.plan['criteria'], ('a', 'b')):
+            a['red_case']['test_id'] = 'Pair.' + method
+        before = '<testsuite tests="2" failures="2"><testcase classname="Pair" name="a"><failure/></testcase><testcase classname="Pair" name="b"><failure/></testcase></testsuite>'
+        command = [sys.executable, '-B', '-c',
+                   f'from pathlib import Path; from app import answer; Path("results.xml").write_text({after!r} if answer() else {before!r}); raise SystemExit(int(not answer()))']
+        self.plan['checks'][0].update(command=command, report={'format': 'junit', 'path': 'results.xml'})
+        self.save()
+        self.assertEqual(self.green()['state'], final_state)
+        (self.root / 'results.xml').write_text('mutable copy')
+        return evaluate(self.root, 'plan.json')
+
+    def test_red_junit_uses_qualified_ids_and_archived_reports(self):
+        result = self.junit_pair('<testsuite tests="2"><testcase classname="Pair" name="b"/><testcase classname="Pair" name="a"/></testsuite>')
+        self.assertEqual(result['state'], 'PASSED')
+
+    def test_red_junit_equal_total_cannot_hide_a_missing_case(self):
+        result = self.junit_pair('<testsuite tests="2"><testcase classname="Pair" name="a"/><testcase classname="Other" name="b"/></testsuite>')
+        self.assertEqual(result['state'], 'REJECTED')
+        self.assertEqual([p.split(':')[0] for p in result['problems']], ['A2'])
+
+    def test_red_junit_parent_failure_cannot_hide_behind_passing_children(self):
+        xml = ('<testsuite tests="3" failures="1">'
+               '<testcase classname="Pair" name="b"><failure/></testcase>'
+               '<testsuite tests="2"><testcase classname="Pair" name="a"/>'
+               '<testcase classname="Pair" name="b"/></testsuite></testsuite>')
+        result = self.junit_pair(xml, final_state='failed')
+        self.assertEqual(result['state'], 'REJECTED')
+
+    def test_red_junit_nested_leaf_suites_are_supported(self):
+        xml = ('<testsuite tests="2"><testsuite tests="1"><testcase classname="Pair" name="a"/></testsuite>'
+               '<testsuite tests="1"><testcase classname="Pair" name="b"/></testsuite></testsuite>')
+        self.assertEqual(self.junit_pair(xml)['state'], 'PASSED')
+
+    def test_red_junit_duplicate_names_are_ambiguous(self):
+        result = self.junit_pair('<testsuite tests="3"><testcase classname="Pair" name="a"/><testcase classname="Pair" name="b"/><testcase classname="Pair" name="b"/></testsuite>')
+        self.assertEqual(result['state'], 'REJECTED')
+
     def test_changed_oracle_cannot_replace_original_red(self):
         self.execute()
         p = self.root / 'test_app.py'
