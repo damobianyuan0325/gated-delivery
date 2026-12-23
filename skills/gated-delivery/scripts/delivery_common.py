@@ -1,4 +1,5 @@
 """Local evidence integrity checks, not a business oracle or authorization engine."""
+from collections import Counter
 from pathlib import Path
 import hashlib
 import json
@@ -100,27 +101,48 @@ def load_plan(root, filename, *, running=None):
         if c['kind'] == 'test':
             need(c.get('report', {}).get('format') in {'unittest', 'junit'}, 'test count parser required')
             if c['report']['format'] == 'junit': path_in(root, c['report']['path'])
+    red_owners = {}
     for a in criteria:
         need(a.get('kind') in {'positive', 'negative'} and a.get('level') in LEVELS, 'criterion kind/level invalid')
         need(type(a.get('required', True)) is bool, 'required must be boolean')
         ids = a.get('test_ids', [])
         need(isinstance(ids, list) and ids and set(ids) <= set(by_id), 'criterion must map to declared checks')
         need(any(by_id[t]['level'] == a['level'] for t in ids), 'criterion evidence level not covered')
+        need(type(a.get('requires_red', False)) is bool, 'requires_red must be boolean')
+        tests = {t for t in ids if by_id[t]['kind'] == 'test' and by_id[t]['level'] == a['level']}
         if a.get('requires_red'):
-            need(oracle and any(by_id[t]['kind'] == 'test' for t in ids), 'RED requires explicit oracle_files and test')
+            need(oracle and tests, 'RED requires explicit oracle_files and a test at the criterion level')
+        if 'red_case' in a:
+            binding = a['red_case']
+            need(a.get('requires_red') and isinstance(binding, dict)
+                 and set(binding) == {'check_id', 'test_id'}
+                 and all(isinstance(v, str) and v and v == v.strip() for v in binding.values())
+                 and binding['check_id'] in tests,
+                 a['id'] + ': red_case requires a matching test check_id and test_id')
+            if a.get('required', True):
+                key = (binding['check_id'], binding['test_id'])
+                if key in red_owners:
+                    raise ValueError(f"{red_owners[key]} and {a['id']} need distinct red_case bindings")
+                red_owners[key] = a['id']
     check_evidence_dirs(root, v, running)
     if v.get('side_effecting'):
         need(any(a['kind'] == 'negative' and a.get('required', True) for a in criteria), 'side effects require a negative criterion')
         need(all(v.get(k) for k in ('authorized_actions', 'protected', 'stop_conditions')), 'scope/protected/stop conditions required')
     return v, digest(p)
 
-def test_counts(check, root, stdout, stderr, report_override=None):
+def test_counts(check, root, stdout, stderr, report_override=None, *, outcomes=None):
     if check['kind'] != 'test': return None
     if check['report']['format'] == 'unittest':
         text = stdout.read_text(errors='replace') + '\n' + stderr.read_text(errors='replace')
         runs = re.findall(r'^Ran (\d+) tests? in ', text, re.M)
         need(len(runs) == 1, 'one actual unittest summary required')
         total = int(runs[0])
+        if outcomes is not None:
+            # Older runners omit the method suffix. A docstring adds a description line.
+            pattern = r'^(\w+) \(([^()\r\n]+)\)(?:\n[^\r\n]*)? \.\.\. (ok|FAIL)$'
+            for method, owner, status in re.findall(pattern, text, re.M):
+                name = owner if owner.endswith('.' + method) else owner + '.' + method
+                outcomes.append((name, status == 'FAIL'))
         def number(key):
             m = re.search(r'\b' + key + r'=(\d+)', text)
             return int(m.group(1)) if m else 0
@@ -139,14 +161,21 @@ def test_counts(check, root, stdout, stderr, report_override=None):
     result = dict.fromkeys(('tests', 'failures', 'errors', 'skipped', 'xfail'), 0)
     for suite in suites:
         cases = list(suite.iterfind('testcase'))
+        if outcomes is not None:
+            for case in cases:
+                name = case.get('name', '')
+                owner = case.get('classname')
+                if name and name.strip() == name:
+                    outcomes.append((owner + '.' + name if owner else name, case.find('failure') is not None))
         observed = {'tests': len(cases), 'failures': sum(x.find('failure') is not None for x in cases),
                     'errors': sum(x.find('error') is not None for x in cases),
                     'skipped': sum(x.find('skipped') is not None for x in cases)}
         need(all(int(suite.get(k, '0')) == n for k, n in observed.items()), 'JUnit count does not match testcase nodes')
         for k, n in observed.items(): result[k] += n
+    need(result['tests'] == sum(1 for _ in tree.iter('testcase')), 'JUnit testcase outside leaf suites')
     return result
 
-def verify_receipt(root, plan, plan_sha, check, pointer):
+def verify_receipt(root, plan, plan_sha, check, pointer, *, outcomes=None):
     relative = pointer['receipt']
     folder = Path(check['evidence']) / 'runs'
     need(Path(relative).is_relative_to(folder) and Path(relative).name == 'receipt.json', 'receipt outside declared check runs')
@@ -165,15 +194,55 @@ def verify_receipt(root, plan, plan_sha, check, pointer):
         if check['report']['format'] == 'junit':
             item = r['report']; report = path_in(root, item['path'], exists=True)
             need(report.parent == p.parent and digest(report) == item['sha256'] and report.stat().st_size == item['bytes'], 'archived test report changed')
-        observed = test_counts(check, root, path_in(root, r['stdout']['path']), path_in(root, r['stderr']['path']), report)
+        observed = test_counts(check, root, path_in(root, r['stdout']['path']), path_in(root, r['stderr']['path']), report,
+                               outcomes=outcomes)
         need(r['counts'] == observed, 'receipt counts differ from original test report')
     return r
+
+def named_cases(counts, outcomes):
+    # Never infer which case failed from a summary or a partial/ambiguous listing.
+    cases = dict(outcomes)
+    if (len(cases) != len(outcomes) or len(cases) != counts['tests']
+            or sum(cases.values()) != counts['failures']
+            or any(counts[k] for k in ('errors', 'skipped', 'xfail'))):
+        return {}
+    return cases
+
+def red_evidence(root, plan, plan_sha, check, latest, passed, *, single):
+    if not passed or (single and len(passed) != 1):
+        return set()
+    oracle = {name: latest['source_before'][name] for name in plan['oracle_files']}
+    if not all(item['exists'] for item in oracle.values()) or latest['oracle_snapshot'] != oracle:
+        return set()
+    proved = set()
+    for old in path_in(root, check['evidence']).glob('runs/*/receipt.json'):
+        try:
+            pointer = {'receipt': str(old.relative_to(root)), 'sha256': digest(old)}
+            outcomes = []
+            r = verify_receipt(root, plan, plan_sha, check, pointer, outcomes=outcomes)
+            if (r['state'] != 'failed' or r['returncode'] == 0 or r['stop_reason'] != 'test_counts_not_clean'
+                    or r['oracle_snapshot'] != oracle or r['started_at'] >= latest['started_at']
+                    or any(r['source_before'][k] != v or r['source_after'][k] != v for k, v in oracle.items())):
+                continue
+            failed = named_cases(r['counts'], outcomes)
+            if single and len(failed) != 1:
+                continue
+            proved.update(name for name, failed_before in failed.items() if failed_before and name in passed)
+            if len(proved) == len(passed):
+                break
+        except (ValueError, OSError, KeyError, TypeError):
+            continue
+    return proved
 
 def evaluate(root, planfile):
     plan, plan_sha = load_plan(root, planfile)
     current = snapshot(root, plan['source_files'])
     results = {}; problems = []
     required_ids = required_check_ids(plan)
+    red = [a for a in plan['criteria'] if a.get('required', True) and a.get('requires_red')]
+    uses = Counter(tid for a in red for tid in set(a['test_ids']))
+    bound = {a['red_case']['check_id'] for a in red if 'red_case' in a}
+    evidence = {}
     for check in plan['checks']:
         try:
             pointer = json_read(path_in(root, check['evidence'] + '/latest.json', exists=True))
@@ -182,27 +251,28 @@ def evaluate(root, planfile):
             need(folders and all(re.fullmatch(r'\d{8}T\d{12}Z-[0-9a-f]{8}', x.name) and x.is_dir() and not x.is_symlink() for x in folders), 'invalid or symlink run directory')
             newest = max(folders, key=lambda x: x.name)
             need(Path(pointer['receipt']).parent == newest.relative_to(root), 'latest pointer does not name newest run; unfinished runs also block')
-            r = verify_receipt(root, plan, plan_sha, check, pointer)
+            tid = check['id']
+            outcomes = [] if tid in uses else None
+            r = verify_receipt(root, plan, plan_sha, check, pointer, outcomes=outcomes)
             need(r['state'] == 'passed' and r['returncode'] == 0 and not r['stop_reason'], 'check did not pass')
             need(r['source_before'] == current == r['source_after'], 'receipt is for different source bytes')
             if r['counts']:
                 need(all(r['counts'][k] == 0 for k in ('failures', 'errors', 'skipped', 'xfail')), 'failed/skipped/xfail tests cannot satisfy this gate')
-            results[check['id']] = r
+            if outcomes is not None and r['counts'] and (tid in bound or uses[tid] == 1):
+                passed = named_cases(r['counts'], outcomes)
+                evidence[tid] = red_evidence(root, plan, plan_sha, check, r, passed, single=tid not in bound)
+            results[tid] = r
         except (ValueError, OSError, KeyError, TypeError, json.JSONDecodeError) as e:
             if check['id'] in required_ids: problems.append(check['id'] + ': ' + str(e))
-    for a in plan['criteria']:
-        if not a.get('required', True) or not a.get('requires_red'): continue
-        found = False
-        for tid in a['test_ids']:
-            if tid not in results: continue
-            check = next(x for x in plan['checks'] if x['id'] == tid)
-            for old in path_in(root, check['evidence']).glob('runs/*/receipt.json'):
-                try:
-                    r = verify_receipt(root, plan, plan_sha, check, {'receipt': str(old.relative_to(root)), 'sha256': digest(old)})
-                    if r['state'] == 'failed' and r['returncode'] != 0 and r['stop_reason'] == 'test_counts_not_clean' and r['counts'] and r['counts']['failures'] > 0 and not r['counts']['errors'] and r['oracle_snapshot'] == results[tid]['oracle_snapshot'] and r['started_at'] < results[tid]['started_at']:
-                        found = True
-                except (ValueError, OSError, KeyError, TypeError, json.JSONDecodeError): pass
-        if not found: problems.append(a['id'] + ': no prior actual assertion RED with unchanged oracle')
+    checks = {c['id']: c for c in plan['checks']}
+    for a in red:
+        if 'red_case' in a:
+            tid, name = a['red_case']['check_id'], a['red_case']['test_id']
+            if name not in evidence.get(tid, set()):
+                problems.append(f"{a['id']}: {tid} {name} lacks a unique assertion RED and PASS with unchanged oracle")
+        elif not any(uses[t] == 1 and checks[t]['level'] == a['level'] and evidence.get(t) for t in a['test_ids']):
+            problems.append(a['id'] + ': no single-case assertion RED and PASS with unchanged oracle; '
+                            'use a dedicated named test or bind red_case to a unique test in the suite')
     return {'state': 'PASSED' if not problems else 'REJECTED', 'task_id': plan['task_id'], 'problems': problems,
             'required_criteria': sum(a.get('required', True) for a in plan['criteria']),
             'passed_checks': sorted(results), 'business_oracle_or_production_permission_proved': False}

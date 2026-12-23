@@ -1,7 +1,7 @@
 ---
 name: gated-delivery
 metadata:
-  version: "3.1.3"
+  version: "3.1.4"
 description: 为软件实现、缺陷修复和性能改动建立可重复的验证路径，按真实行为完成交付。也用于项目维护巡检。只读调查与简单可逆编辑按实际风险处理。
 ---
 
