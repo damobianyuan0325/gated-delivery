@@ -124,7 +124,7 @@ def publish_latest(base, runs, folder, pointer):
         os.close(directory)
 
 
-def run(root, planfile, check_id, command):
+def _run_with_pointer(root, planfile, check_id, command):
     root = Path(root).resolve(strict=True)
     plan, plan_sha = load_plan(root, planfile, running=check_id)
     check = next(x for x in plan['checks'] if x['id'] == check_id)
@@ -173,14 +173,27 @@ def run(root, planfile, check_id, command):
     receipt = folder / 'receipt.json'; json_new(receipt, r)
     pointer = {'receipt': str(receipt.relative_to(root)), 'sha256': digest(receipt)}
     publish_latest(base, runs, folder, pointer)
-    return r
+    # A concurrent attempt may own latest.json. Keep this run's pointer.
+    return r, pointer
+
+
+def run(root, planfile, check_id, command):
+    receipt, _ = _run_with_pointer(root, planfile, check_id, command)
+    return receipt
+
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__); ap.add_argument('--root', type=Path, required=True); ap.add_argument('--plan', required=True); ap.add_argument('--check', required=True); ap.add_argument('command', nargs=argparse.REMAINDER); a = ap.parse_args()
     try:
         cmd = a.command[1:] if a.command[:1] == ['--'] else a.command
-        r = run(a.root, a.plan, a.check, cmd)
-        print(json.dumps({k: r[k] for k in ('check_id', 'state', 'returncode', 'duration_seconds', 'counts', 'stop_reason')}, ensure_ascii=False))
+        r, attempt = _run_with_pointer(a.root, a.plan, a.check, cmd)
+        summary = {k: r[k] for k in ('check_id', 'state', 'returncode', 'duration_seconds', 'counts', 'stop_reason')}
+        if r['state'] == 'failed':
+            summary['failed_attempt'] = attempt
+        print(json.dumps(summary, ensure_ascii=False))
         sys.exit(0 if r['state'] == 'passed' else 1)
+    except (TypeError, RecursionError):
+        print(json.dumps({'state': 'REJECTED', 'reason': 'invalid plan structure'}))
+        sys.exit(2)
     except (ValueError, OSError, KeyError, StopIteration) as e:
         print(json.dumps({'state': 'REJECTED', 'reason': str(e)}, ensure_ascii=False)); sys.exit(2)

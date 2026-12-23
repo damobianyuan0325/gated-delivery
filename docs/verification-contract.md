@@ -32,6 +32,10 @@ python3 /path/to/gated-delivery/scripts/check_delivery.py \
 
 执行器在 POSIX 上为每次检查创建独立进程组。超时、日志触限或直接进程退出后发现同组残留时，执行器先向该组发送 `SIGTERM`，超过等待期限仍存活则发送 `SIGKILL`，并回收直接子进程。处理范围限于本次进程组，主动离组的进程由项目运行环境管理。其他系统采用项目原生执行器。计划中的超时只约束本地检查。
 
+## 多轮复验
+
+按[原始计划比对与任务续做说明](../skills/gated-delivery/references/recheck.md)使用 `--baseline` 和 `--baseline-sha256`。两个参数都省略时只核当前计划。执行器退出 1 且已保存失败时，用 `failed_attempt.receipt` 和 `failed_attempt.sha256` 定位本次回执。预检拒绝退出 2。计划必须使用唯一 JSON 字段名，核验至少有一项必做检查。
+
 ## 回归与拒绝
 
 ### 逐项核对回归证据

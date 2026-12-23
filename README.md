@@ -2,7 +2,7 @@
 
 **Gated Delivery 是一套面向编程代理的开源技能。** 它帮助代理先定可观察的交付结果，用项目原有入口跑通主流程，再根据风险验证失败路径和完成边界。适用于软件实现、缺陷修复、性能改动与中断续做。
 
-版本 **3.1.4** 修复了共用测试套件时，一条断言失败被计入多个验收项的问题。要求先失败再通过的验收项可用 `red_case` 分别指定测试方法。普通回归仍可共享检查。[迁移示例](docs/verification-contract.md#逐项核对回归证据) · [下载 3.1.4](https://github.com/damobianyuan0325/gated-delivery/releases/tag/v3.1.4) · [版本记录](skills/gated-delivery/CHANGELOG.md) · [MIT 许可](LICENSE)
+当前源码版本 **3.2.0** 增加[多轮复验与续做](skills/gated-delivery/references/recheck.md)。计划变更可以与原始要求核对。并发检查失败时可直接定位本次回执。已有任务记录可用于识别重复读取和跟进原任务。[版本记录](skills/gated-delivery/CHANGELOG.md) · [正式发布](https://github.com/damobianyuan0325/gated-delivery/releases/latest) · [MIT 许可](LICENSE)
 
 ## 安装和使用
 
