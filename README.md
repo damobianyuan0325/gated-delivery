@@ -2,7 +2,7 @@
 
 **Gated Delivery 是一套面向编程代理的开源技能。** 它帮助代理先定可观察的交付结果，用项目原有入口跑通主流程，再根据风险验证失败路径和完成边界。适用于软件实现、缺陷修复、性能改动与中断续做。
 
-当前源码版本 **3.2.0** 增加[多轮复验与续做](skills/gated-delivery/references/recheck.md)。计划变更可以与原始要求核对。并发检查失败时可直接定位本次回执。已有任务记录可用于识别重复读取和跟进原任务。[版本记录](skills/gated-delivery/CHANGELOG.md) · [正式发布](https://github.com/damobianyuan0325/gated-delivery/releases/latest) · [MIT 许可](LICENSE)
+当前源码版本 **3.2.1** 修复了并发检查可能误判“先失败再通过”的问题，并支持按两个明确版本做[发布后巡检](skills/gated-delivery/references/maintenance-review.md)。[版本记录](skills/gated-delivery/CHANGELOG.md) · [GitHub 正式发布](https://github.com/damobianyuan0325/gated-delivery/releases/latest) · [MIT 许可](LICENSE)
 
 ## 安装和使用
 
@@ -28,7 +28,7 @@
 
 ## 维护巡检
 
-Gated Delivery 支持按需巡检，也可接收项目已有的定时任务或 PR 事件。先取指定提交的文件范围，再按项目记录追踪重复问题，形成能复跑的最小检查。宿主负责触发，复现与验证由项目的现有入口提供。 [维护巡检与接入](skills/gated-delivery/references/maintenance-review.md)
+Gated Delivery 支持按需巡检，也可由项目已有的定时任务、PR 或发布事件触发。先取指定提交的文件范围，再按项目记录追踪重复问题，形成能复跑的最小检查。宿主负责触发，复现与验证由项目的现有入口提供。 [维护巡检与接入](skills/gated-delivery/references/maintenance-review.md)
 
 ## 本地验证
 
@@ -37,7 +37,7 @@ python3 scripts/check_repo.py --public
 python3 -m unittest discover -s tests -v
 ```
 
-测试覆盖本仓库的确定性检查和安装恢复。接入实际项目时，交付结论由对应项目入口、配置、数据和验收证据决定。 [方法与资料边界](docs/method-scope.md) · [公开检查清单](docs/publication.md)
+仓库检查会沿技能脚本目录内的静态导入检查核验器与执行器的依赖边界。测试覆盖本仓库的确定性检查和安装恢复。接入实际项目时，交付结论由对应项目入口、配置、数据和验收证据决定。 [方法与资料边界](docs/method-scope.md) · [公开检查清单](docs/publication.md)
 
 ## 参考资料与致谢
 
