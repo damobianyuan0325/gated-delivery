@@ -12,3 +12,7 @@
 Gated Delivery 以实际入口的可重复验证为主线，复杂场景按需读取专题。维护巡检可由项目已有任务、PR、发布事件或人工发起，并按提交范围复用项目证据。 [维护巡检](../skills/gated-delivery/references/maintenance-review.md)
 
 原始材料、逐份学习记录及项目事故不进入通用分发。版本号、文件安装、实际任务效果和远端保护状态分别确认。
+
+## 按需启用的检查
+
+从[需求与取舍](../skills/gated-delivery/references/requirements-and-reuse.md)确定要解决的问题。修改决策指引才用[匿名评估](../skills/gated-delivery/references/blind-evaluation.md)。共享写入有冲突时用[认领与合入](../skills/gated-delivery/references/handoff.md)。对提速或漏检有明确问题时分别用[性能对照](../skills/gated-delivery/references/performance.md)或[故障重放](../skills/gated-delivery/references/fault-replay.md)。这些入口都不会启动后台代理或自动发布。

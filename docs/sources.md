@@ -13,6 +13,9 @@
 - **检查前移**。在 [Lauren 的原建议](https://x.com/poteto/status/2134680206749352047)上，[Addy Osmani 的展开](https://x.com/addyosmani/status/2137071457217786299)提出先证明新增检查能抓住旧错。对应本项目的并发回归和合法对照。
 - **主动发现与行动授权**。[Grok Bot 产品说明](https://x.com/bot/status/2135787538702860373)描述主动发现待办并在行动前询问。这里复用已获授权的项目巡检和只读建议，不连接消息平台或代为执行。
 
+- **决策指引与可执行检查**（2026 年 12 月 28 日，UTC）。Lauren [介绍设计原则、项目目标与实证研究](https://x.com/poteto/status/2137630422595231887)，并[说明将可判定规则前移](https://x.com/poteto/status/2137671948754923576)。对应本项目的取舍、验收底线与最小试验。
+- **多人协作与技能评估**（12 月 29–30 日，UTC）。[项目图解](https://x.com/poteto/status/2137749795133354178)讨论独立评审、盲评指引、故障注入与交替测量，[分工图](https://x.com/poteto/status/2138126085673914706)展示先认领和主分支统一写入。本文借鉴可观察的方法。检查脚本为本项目独立实现，保留每个项目原有合入流程和授权。图中速度与提交量属于作者案例。
+
 ## 演讲与视频
 
 - **All Code Is Slop (Except Mine)**（AI Engineer CODE，2026 年 11 月 11 日）。演讲约 05:00 讨论如何用架构和检查拦住反复出现的问题，约 09:40 展示如何用功能地图定位用户路径，并让代理在运行中的应用里取得证据。对应本项目的最小回归防线和真实入口验收。 [主办方视频与逐字稿](https://ai.engineer/talks/O_zcc6Xl12g-all-code-is-slop-except-mine) · [YouTube](https://www.youtube.com/watch?v=O_zcc6Xl12g)
@@ -20,6 +23,9 @@
 
 - **Syntax #1064**（2026 年 12 月 16 日）。[节目方文字稿](https://syntax.fm/show/1064/stop-writing-markdown-for-your-ai/transcript)约 07:02 讨论把单次故障写进通用规则的风险，约 13:04 讨论结构与间接依赖的约束。对应同因变体、正常对照和仓库导入检查。[访谈视频](https://www.youtube.com/watch?v=oUxt3qG3QvE)
 - [AI Engineer 发布后排查片段](https://x.com/AIE/status/2136190183121002899)来自上列 CODE 演讲。发布版本比对与只读入口由本项目实现。
+
+- **游戏开发回放**。[第三方上传的片段](https://www.youtube.com/watch?v=xCdCl-ghjx0&t=10892s)讨论共享编辑器争用，以及哪些独立任务适合并行。依据回放字幕，原直播与上传版本的对应关系未核实。
+- [Marvin Builds 的英文解读](https://www.youtube.com/watch?v=SPoJJNgBi-U)与[刘老板讲 AI & IP 的中文解读](https://www.youtube.com/watch?v=HsOU7uK2wXE)是第三方观点。三项判断能力与评审工具的分工以上述作者原帖及图解为准。
 
 ## 开源文档
 

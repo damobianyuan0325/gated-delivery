@@ -2,13 +2,13 @@
 
 **Gated Delivery 是一套面向编程代理的开源技能。** 它帮助代理先定可观察的交付结果，用项目原有入口跑通主流程，再根据风险验证失败路径和完成边界。适用于软件实现、缺陷修复、性能改动与中断续做。
 
-当前源码版本 **3.2.1** 修复了并发检查可能误判“先失败再通过”的问题，并支持按两个明确版本做[发布后巡检](skills/gated-delivery/references/maintenance-review.md)。[版本记录](skills/gated-delivery/CHANGELOG.md) · [GitHub 正式发布](https://github.com/damobianyuan0325/gated-delivery/releases/latest) · [MIT 许可](LICENSE)
+当前源码版本 **3.3.0** 增加了技能指引的匿名对照、多人交接核对与性能测量。小改动仍然只需定位、完成和直接验证。[版本记录](skills/gated-delivery/CHANGELOG.md) · [GitHub 正式发布](https://github.com/damobianyuan0325/gated-delivery/releases/latest) · [MIT 许可](LICENSE)
 
 ## 安装和使用
 
 从 Release 下载源码包并核对 SHA-256，或通过 Git 获取对应的版本标签。使用本仓库的安装器生成计划、备份旧版并安装。Codex 用户在新会话输入 `$gated-delivery`。 [安装、更新与回退](docs/installation.md)
 
-一个可以直接使用的任务开头：
+可以这样开始一次任务。
 
 > 请使用 $gated-delivery 完成这次改动。先找出从用户入口到结果的最短路径，写清怎样验收。先跑通核心行为，再补本轮必做的失败路径，报告实际运行结果、证据和待验项。
 
@@ -25,6 +25,12 @@
 | 模板和核验工具 | 提供交付账本与验证合同。可选执行器和核验器核对运行命令、结果与验收证据，业务结论依赖实际断言和真实入口。 |
 
 [技能入口](skills/gated-delivery/SKILL.md) · [条件性专题](docs/skill-map.md) · [可执行验证合同](docs/verification-contract.md)
+
+## 什么时候用新工具
+
+- **想删一条冗长指引。** 拿同样的历史任务，隐藏新旧版本，让独立评审者判定是否漏项、越界或多做了无关工作。再撤掉单条指引复测。[匿名对照](skills/gated-delivery/references/blind-evaluation.md)
+- **几个人同时改代码。** 先检查文件和独占资源有没有重复认领，交接时核实评审和检查对应最终组合的提交。[认领与合入](skills/gated-delivery/references/handoff.md)
+- **要证明更快或更可靠。** 交替运行新旧版本，同时核对结果和资源预算。遇到并发漏检时按原顺序重放旧错。[性能对照](skills/gated-delivery/references/performance.md) · [故障重放](skills/gated-delivery/references/fault-replay.md)
 
 ## 维护巡检
 
