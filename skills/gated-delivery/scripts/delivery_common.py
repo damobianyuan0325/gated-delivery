@@ -1,5 +1,6 @@
 """Local evidence integrity checks, not a business oracle or authorization engine."""
 from collections import Counter
+from datetime import datetime, timedelta
 from pathlib import Path
 import hashlib
 import json
@@ -225,6 +226,19 @@ def named_cases(counts, outcomes):
         return {}
     return cases
 
+def finished_before(earlier, later):
+    # v1 records UTC start and elapsed seconds, not an explicit end timestamp.
+    try:
+        start = datetime.fromisoformat(earlier['started_at'])
+        next_start = datetime.fromisoformat(later['started_at'])
+        seconds = earlier['duration_seconds']
+        if (start.tzinfo is None or next_start.tzinfo is None
+                or type(seconds) not in (int, float) or not seconds > 0):
+            return False
+        return start + timedelta(seconds=seconds) < next_start
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return False
+
 def red_evidence(root, plan, plan_sha, check, latest, passed, *, single):
     if not passed or (single and len(passed) != 1):
         return set()
@@ -238,7 +252,7 @@ def red_evidence(root, plan, plan_sha, check, latest, passed, *, single):
             outcomes = []
             r = verify_receipt(root, plan, plan_sha, check, pointer, outcomes=outcomes)
             if (r['state'] != 'failed' or r['returncode'] == 0 or r['stop_reason'] != 'test_counts_not_clean'
-                    or r['oracle_snapshot'] != oracle or r['started_at'] >= latest['started_at']
+                    or r['oracle_snapshot'] != oracle or not finished_before(r, latest)
                     or any(r['source_before'][k] != v or r['source_after'][k] != v for k, v in oracle.items())):
                 continue
             failed = named_cases(r['counts'], outcomes)

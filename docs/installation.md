@@ -2,26 +2,30 @@
 
 安装器只接受 `gated-delivery`，来源为本仓库的 `skills/`。领域技能由对应项目维护，本安装器不复制或删除它们。不会重写 bundled／plugin 技能、其他技能、目标内源清单之外的文件，也不访问网络、Git 或数据库。这里只给操作方法；本次是否已实际安装，以执行方的真实结果为准。文件安装不证明未来行为已经采用，也不保证当前对话已重新加载技能。
 
-## 获取正式版 3.2.0
+## 从当前源码使用 3.3.0
 
-在 [Gated Delivery 3.2.0 Release](https://github.com/damobianyuan0325/gated-delivery/releases/tag/v3.2.0) 下载 `gated-delivery-3.2.0.tar.gz` 和 `gated-delivery-3.2.0.tar.gz.sha256` 两个附件。在下载目录运行以下命令，校验成功后再解包。
+已有本地 3.3.0 源码时，直接从下方“核对安装来源”开始。3.2.x 的 v1 计划与回执无需迁移。匿名对照、协作交接和性能比较均按需使用，数据单独存放。旧的并发失败记录可能无法证明先后顺序，保留原件，等失败检查结束后再执行最终检查。若没有可用的原始失败，就保留未验状态。
+
+## 获取 3.3.0 正式版
+
+在 [Gated Delivery 3.3.0 Release](https://github.com/damobianyuan0325/gated-delivery/releases/tag/v3.3.0) 下载 `gated-delivery-3.3.0.tar.gz` 和 `gated-delivery-3.3.0.tar.gz.sha256` 两个附件。在下载目录运行以下命令，校验成功后再解包。
 
 ```sh
-shasum -a 256 -c gated-delivery-3.2.0.tar.gz.sha256 &&
-  tar -xzf gated-delivery-3.2.0.tar.gz &&
-  cd gated-delivery-3.2.0
+shasum -a 256 -c gated-delivery-3.3.0.tar.gz.sha256 &&
+  tar -xzf gated-delivery-3.3.0.tar.gz &&
+  cd gated-delivery-3.3.0
 ```
 
 也可用 Git 获取同一版本。
 
 ```sh
-git clone --depth 1 --branch v3.2.0 https://github.com/damobianyuan0325/gated-delivery.git
+git clone --depth 1 --branch v3.3.0 https://github.com/damobianyuan0325/gated-delivery.git
 cd gated-delivery
 ```
 
 ## 从旧版升级
 
-3.2.0 沿用 v1 计划和回执格式。更新前检查解析失败输出的程序是否允许新增 `failed_attempt` 字段。验收时拒绝重复 JSON 字段和没有必做检查的计划。基线比对按需启用，详见[多轮复验](../skills/gated-delivery/references/recheck.md)。
+3.3.0 沿用 v1 计划和回执格式。从 3.2.0 之前的版本升级时，先检查解析失败输出的程序是否允许新增 `failed_attempt` 字段。验收时拒绝重复 JSON 字段和没有必做检查的计划。基线比对按需启用，详见[多轮复验](../skills/gated-delivery/references/recheck.md)。
 
 普通回归可继续共享检查。若多个必做项都要求先失败再通过，请按[迁移示例](verification-contract.md#逐项核对回归证据)分别绑定测试方法，或拆成各自独立的单用例检查。验证计划改动后要重新取证，保留原始记录。
 

@@ -47,6 +47,31 @@ class RepoChecks(unittest.TestCase):
         locator = "photo_" + "17_" + "2026-" + "10-" + "29_" + "12-34-56.jpg"
         return contact, endpoint, locator
 
+    def test_verifier_cannot_import_runner_directly_or_through_helpers(self):
+        prefix = "skills/gated-delivery/scripts/"
+        self.write(prefix + "run_check.py", "raise RuntimeError('must not execute')\n")
+        for statement in ("import run_check as action", "from run_check import run",
+                          "from . import run_check", "from scripts import run_check",
+                          "import scripts.run_check", "from .run_check import run"):
+            with self.subTest(statement=statement):
+                self.write(prefix + "check_delivery.py", statement)
+                self.assertIn("verifier_imports_runner", self.categories())
+        self.write(prefix + "check_delivery.py", "import helper")
+        self.write(prefix + "helper.py", "import check_delivery\nfrom run_check import run")
+        self.assertIn("verifier_imports_runner", self.categories())
+        self.write(prefix + "helper.py", "import check_delivery\nimport json as run_check")
+        self.write(prefix + "unrelated.py", "import run_check")
+        self.assertTrue(GUARD.check(self.root)["ok"])
+
+    def test_verifier_boundary_uses_the_selected_snapshot(self):
+        self.git("init", "-q")
+        path = "skills/gated-delivery/scripts/check_delivery.py"
+        self.write(path, "import run_check")
+        self.git("add", ".")
+        self.write(path, "import json")
+        self.assertTrue(GUARD.check(self.root)["ok"])
+        self.assertIn("verifier_imports_runner", self.categories(GUARD.check(self.root, tracked=True)))
+
     def test_valid_env_placeholders_and_real_links(self):
         self.write("README.md", '[Guide](docs/guide%20one.md#topic)\n[web](https://example.com)\n'
                    '[same](#topic)\n```md\n[demonstration](not-a-real-file.md)\n```\n'

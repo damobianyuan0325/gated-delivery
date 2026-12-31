@@ -65,6 +65,60 @@ class EvidenceGateTests(unittest.TestCase):
         self.assertEqual(evaluate(self.root, 'plan.json')['state'], 'PASSED')
         self.assertEqual(len(list((self.root / 'evidence/T1/runs').glob('*/receipt.json'))), 2)
 
+    def test_red_that_finishes_after_green_cannot_prove_the_fix(self):
+        # Keep both the oracle and the plan identical across concurrent attempts.
+        (self.root / 'test_app.py').write_text(textwrap.dedent("""
+            import time, unittest
+            from pathlib import Path
+
+            class Contract(unittest.TestCase):
+                def test_answer(self):
+                    if Path('running').exists():
+                        return
+                    Path('running').touch()
+                    deadline = time.monotonic() + 8
+                    while not Path('finish').exists():
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError()
+                        time.sleep(.01)
+                    self.fail("late assertion")
+        """))
+        self.plan['checks'][0]['timeout_seconds'] = 12
+        self.save()
+        cmd = [sys.executable, '-B', str(SCRIPTS / 'run_check.py'), '--root', str(self.root),
+               '--plan', 'plan.json', '--check', 'T1', '--', *self.plan['checks'][0]['command']]
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE) as first:
+            try:
+                deadline = time.monotonic() + 5
+                while not (self.root / 'running').exists():
+                    self.assertIsNone(first.poll())
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(.01)
+                self.assertEqual(self.execute()['state'], 'passed')
+                self.assertIsNone(first.poll())
+            finally:
+                (self.root / 'finish').touch()
+            failed = json.loads(first.communicate(timeout=10)[0])
+            self.assertEqual(first.returncode, 1)
+            self.assertEqual(failed['counts']['failures'], 1)
+        self.assertEqual(evaluate(self.root, 'plan.json')['state'], 'REJECTED')
+        # A fresh, later run can now use this completed failure.
+        self.assertEqual(self.execute()['state'], 'passed')
+        self.assertEqual(evaluate(self.root, 'plan.json')['state'], 'PASSED')
+
+    def test_red_order_requires_a_provably_earlier_finish(self):
+        from delivery_common import finished_before
+        red = {'started_at': '2026-01-01T23:59:59.500000+00:00', 'duration_seconds': .25}
+        green = {'started_at': '2026-01-02T01:00:00+01:00'}
+        self.assertTrue(finished_before(red, green))
+        for duration in (.5, .6, False, -1, 0, '1', None, float('nan'), float('inf'), 10**18):
+            with self.subTest(duration=duration):
+                self.assertFalse(finished_before(dict(red, duration_seconds=duration), green))
+        self.assertFalse(finished_before({'started_at': red['started_at']}, green))
+        for invalid in ('2026-01-02T01:00:00', 'invalid', None):
+            self.assertFalse(finished_before(red, {'started_at': invalid}))
+            self.assertFalse(finished_before(dict(red, started_at=invalid), green))
+
     def pair(self, second_expected=0, *, bind=True):
         with (self.root / 'test_app.py').open('a') as f:
             f.write(f' def test_other(self): self.assertGreaterEqual(answer(), {second_expected})\n')

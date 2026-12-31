@@ -1,8 +1,9 @@
-"""List committed paths for an on-demand, scheduled, or pull-request review."""
+"""List committed paths for an on-demand, scheduled, release, or pull-request review."""
 
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 
@@ -30,6 +31,23 @@ def commit(repo, ref, label):
         raise ValueError(f"cannot resolve {label} reference {ref!r} to a local commit: {error}") from error
 
 
+def release_commit(repo, ref, label):
+    """Resolve only a full commit ID or an exact local tag, never a branch tip."""
+    if not ref:
+        raise ValueError(f"release review requires --{label}")
+    try:
+        if re.fullmatch(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})", ref):
+            if commit(repo, ref, label) == ref.lower():
+                return ref.lower()
+            raise ValueError("expected a commit ID")
+        tag = "refs/tags/" + ref.removeprefix("refs/tags/")
+        git(repo, "check-ref-format", tag)
+        oid = git(repo, "show-ref", "--verify", "--hash", tag).decode("ascii").strip()
+        return commit(repo, oid, label)
+    except ValueError as error:
+        raise ValueError(f"release review needs a local tag or full commit ID for --{label}: {ref!r}") from error
+
+
 def scope(repo, mode, base_ref, head_ref):
     repo = repo.resolve(strict=True)
     top = Path(os.fsdecode(git(repo, "rev-parse", "--show-toplevel")).removesuffix("\n"))
@@ -38,8 +56,12 @@ def scope(repo, mode, base_ref, head_ref):
     if mode == "pr" and base_ref is None:
         raise ValueError("--base is required for a pull-request review")
 
-    head = commit(repo, head_ref, "head")
-    base = commit(repo, base_ref, "base") if base_ref is not None else None
+    if mode == "release":
+        base = release_commit(repo, base_ref, "base")
+        head = release_commit(repo, head_ref, "head")
+    else:
+        head = commit(repo, "HEAD" if head_ref is None else head_ref, "head")
+        base = commit(repo, base_ref, "base") if base_ref is not None else None
     if mode == "pr":
         try:
             base = git(repo, "merge-base", base, head).decode("ascii").strip()
@@ -60,9 +82,9 @@ def scope(repo, mode, base_ref, head_ref):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, required=True)
-    parser.add_argument("--mode", choices=("pr", "scheduled", "manual"), required=True)
-    parser.add_argument("--base", help="local compare ref, required in pr mode")
-    parser.add_argument("--head", default="HEAD", help="local commit to review (default: HEAD)")
+    parser.add_argument("--mode", choices=("pr", "scheduled", "manual", "release"), required=True)
+    parser.add_argument("--base", help="base ref, required for pr and release")
+    parser.add_argument("--head", help="local target (default HEAD except release, which requires two exact tags or commit IDs)")
     args = parser.parse_args()
     try:
         print(json.dumps(scope(args.repo, args.mode, args.base, args.head)))

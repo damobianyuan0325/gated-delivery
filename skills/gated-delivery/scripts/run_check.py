@@ -139,7 +139,10 @@ def _run_with_pointer(root, planfile, check_id, command):
     folder = path_in(root, str(runs.relative_to(root) / (datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ') + '-' + uuid.uuid4().hex[:8])))
     folder.mkdir(exist_ok=False)
     before = snapshot(root, plan['source_files']); oracle = snapshot(root, plan.get('oracle_files', []))
-    start = datetime.datetime.now(datetime.timezone.utc).isoformat(); began = time.monotonic()
+    # Start the elapsed timer first so a scheduling pause between clock reads
+    # cannot move the estimated end of a failure earlier than it was.
+    began = time.monotonic()
+    start = datetime.datetime.now(datetime.timezone.utc).isoformat()
     stdout = folder / 'stdout.txt'; stderr = folder / 'stderr.txt'
     report_source = path_in(root, check['report']['path']) if check.get('report', {}).get('format') == 'junit' else None
     report_before = report_source.stat() if report_source is not None and report_source.exists() else None

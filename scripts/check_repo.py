@@ -271,6 +271,40 @@ def markdown_destinations(text: str):
             yield number, "".join(chars)
 
 
+def verifier_import_checks(texts: dict[str, str]) -> list[dict]:
+    """Follow static imports in the flat skill scripts directory without loading modules."""
+    prefix = "skills/gated-delivery/scripts/"
+    pending = ["check_delivery"]
+    seen = set()
+    while pending:
+        module = pending.pop()
+        path = prefix + module + ".py"
+        if module in seen or path not in texts:
+            continue
+        seen.add(module)
+        try:
+            tree = ast.parse(texts[path])
+        except SyntaxError:
+            continue  # content_checks reports invalid Python separately.
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                if node.module in (None, "scripts"):
+                    names = [alias.name for alias in node.names]
+                else:
+                    names = [node.module]
+            else:
+                continue
+            for name in names:
+                target = name.removeprefix("scripts.").split(".")[0]
+                if target == "run_check":
+                    return [issue(path, node.lineno, "verifier_imports_runner")]
+                if target not in seen:
+                    pending.append(target)
+    return []
+
+
 def check(root: Path, tracked: bool = False, public: bool = False) -> dict:
     files, errors, symlinks = collect(root, tracked)
     texts = {}
@@ -294,6 +328,7 @@ def check(root: Path, tracked: bool = False, public: bool = False) -> dict:
         errors.extend(content_checks(path, text))
         if public:
             errors.extend(public_content_checks(path, text))
+    errors.extend(verifier_import_checks(texts))
     for skill in SKILLS:
         path = f"skills/{skill}/SKILL.md"
         if path not in texts:
